@@ -962,7 +962,15 @@ dev.off()
 
 ###### ORA OF CONSENSUS SIGNATURES ######
 # run ORA for each signature
-ora_all <- gost(sig_list, sources = c("GO", "KEGG", "WP"), evcodes = TRUE)
+# background = every gene tested in the included contrasts (a signature can
+# only contain expressed, tested genes), not all annotated human genes
+ora_all <- gost(
+  sig_list,
+  sources = c("GO", "KEGG", "WP"),
+  evcodes = TRUE,
+  custom_bg = unique(tested_unfilt$gene),
+  domain_scope = "custom_annotated"
+)
 results_df <- ora_all$result
 
 write_csv(results_df, paste0(outdir, "ORA_signatures_results.csv"))
