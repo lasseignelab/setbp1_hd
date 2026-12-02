@@ -3,7 +3,6 @@ set.seed(42)
 
 suppressPackageStartupMessages({
   library(argparse)
-  library(recount3)
   library(ggplot2)
   library(UpSetR)
   library(ComplexHeatmap)
@@ -231,7 +230,18 @@ fit_meta <- function(d) {
   fit
 }
 
-meta_results <- consensus_degs %>%
+tested_unfilt <- combined_unfilt %>%
+  filter(!contrast %in% contrasts_skip)
+
+meta_input <- tested_unfilt %>%
+  filter(gene %in% unique(consensus_degs$gene))
+if (!"se_logFC" %in% names(meta_input)) {
+  meta_input <- meta_input %>% mutate(se_logFC = logFC / t)
+}
+meta_input <- meta_input %>%
+  filter(is.finite(logFC), is.finite(se_logFC), se_logFC > 0)
+
+meta_results <- meta_input %>%
   group_by(gene) %>%
   nest() %>%
   mutate(meta = map(data, fit_meta)) %>%
@@ -266,7 +276,7 @@ write_csv(meta_stats, paste0(outdir, "metaanalysis_degs.csv"))
 sign_stats <- consensus_degs %>%
   group_by(gene) %>%
   summarise(
-    n_contrasts     = dplyr::first(n_contrasts),
+    n_sig_contrasts = dplyr::first(n_contrasts),
     n_datasets      = dplyr::first(n_datasets),
     n_up            = sum(logFC > 0),
     n_down          = sum(logFC < 0),
@@ -299,8 +309,6 @@ print(paste0("Finding robust rank aggregate (RRA) DEGs..."))
 # P.Value gives the same order as adj.P.Val but without BH ties; |t| breaks
 # the remaining ties among rounded P = 0 genes. Ranking is direction-agnostic;
 # sign agreement is handled by the meta-analysis/tiers.
-tested_unfilt <- combined_unfilt %>%
-  filter(!contrast %in% contrasts_skip)
 deg_lists_df <- combined_degs %>%
   filter(!contrast %in% contrasts_skip)
 
@@ -435,8 +443,6 @@ write_csv(
 # Tier: adds meta-analysis p, sign consistency, heterogeneity, and dataset
 #   support to grade confidence within the signature. Only Tier1 requires
 #   sign consistency, low heterogeneity and support from both datasets;
-#   Tier2 genes may be single-dataset and/or heterogeneous (see the
-#   n_datasets, passes_sign and het_exempt_k2 columns).
 lfc_th    <- 0.1     # meta-analysis |logFC| threshold
 rra_th    <- 0.05    # threshold on the RRA Score (a p-value)
 meta_p_th <- 0.05    # threshold on the (unadjusted) meta-analysis p-value
@@ -455,8 +461,6 @@ rra_meta <- rra %>%
     passes_lfc  = abs(meta_logFC) > lfc_th,
     passes_meta = meta_pval < meta_p_th,
     passes_sign = sign_consistent,
-    # I^2 is unstable with k = 2 contrasts, so those genes are exempt from the
-    # heterogeneity filter; het_exempt_k2 flags the ones that would fail it
     het_exempt_k2 = meta_k < 3 & !is.na(meta_i2) & meta_i2 >= i2_th,
     passes_het  = is.na(meta_i2) | meta_k < 3 | meta_i2 < i2_th,
     passes_data = n_datasets >= 2,
@@ -821,18 +825,18 @@ heatmap_by_method <- function(full_deg_df, genes, gene_data, title) {
 }
 
 # plot heatmap for each method
-sig_list <- list(
+sig_list_ens <- list(
   Composite = c(composite_signature)$gene,
   RRA = c(rra_results)$gene,
   Meta = c(meta_a)$gene,
   Freq = c(top_freq)$gene
 )
-hm_list <- lapply(seq_along(sig_list), function(sig) {
+hm_list <- lapply(seq_along(sig_list_ens), function(sig) {
   heatmap_by_method(
     full_deg_df = valid_degs_wide,
-    genes = sig_list[[sig]],
+    genes = sig_list_ens[[sig]],
     gene_data = pathways_wide,
-    title = names(sig_list)[[sig]]
+    title = names(sig_list_ens)[[sig]]
   )
 })
 
@@ -1012,7 +1016,7 @@ print(lengths(validation_sets))
 # kept for the downstream code/figures that use a single reference set
 true_positives <- validation_sets$pathway_plus_deg
 
-sig_list <- list(
+sig_list_sym <- list(
   Composite = c(composite_signature)$gene_name,
   RRA = c(rra_results)$gene_name,
   Meta = c(meta_a)$gene_name,
@@ -1021,9 +1025,9 @@ sig_list <- list(
 
 # calculate scores for each signature against each reference set
 performance_by_set <- map_df(names(validation_sets), function(vs) {
-  map_df(names(sig_list), function(name) {
+  map_df(names(sig_list_sym), function(name) {
     calculate_sig_performance(
-      sig_list[[name]], validation_sets[[vs]], background_g
+      sig_list_sym[[name]], validation_sets[[vs]], background_g
     ) %>%
       mutate(Signature = name, Validation_set = vs)
   })
