@@ -285,14 +285,23 @@ sign_stats %>%
 
 ### opt 3) robust rank aggregate -- create ranked lists per contrast ###
 print(paste0("Finding robust rank aggregate (RRA) DEGs..."))
-# Each list is the COMPLETE set of genes tested in that contrast (all genes
-# passing low-count filtering), not only the consensus DEGs. Ranking only the
-# filtered DEGs against N = universe makes the Score mostly reflect how many
-# contrasts a gene is a DEG in (presence/absence), not its rank position.
+# Each list is that contrast's own DEG list (|logFC| > 0.5 and adj.P < 0.1,
+# from 08_find_degs.R), with N = every gene tested. This is the partial
+# (top-k) list setting RRA was designed for: a gene missing from a list is
+# treated as ranked last. The lists are built BEFORE the n_contrasts > 1
+# filter, so removing single-contrast DEGs does not shift anyone's rank; the
+# consensus genes are kept afterwards.
+# Ranking complete lists of all tested genes was tried and not kept: it
+# ignores effect size (favouring highly expressed, small-effect genes) and
+# gives full weight to near-empty contrasts (PATH3vsWT: 6 DEGs, IPSC_HD: 10).
+# With partial lists the Score tracks how many lists a gene is in, so RRA and
+# the frequency method are NOT independent lines of evidence.
 # P.Value gives the same order as adj.P.Val but without BH ties; |t| breaks
-# the remaining ties among underflowed (P = 0) genes. Ranking is
-# direction-agnostic; sign agreement is handled by the meta-analysis/tiers.
+# the remaining ties among rounded P = 0 genes. Ranking is direction-agnostic;
+# sign agreement is handled by the meta-analysis/tiers.
 tested_unfilt <- combined_unfilt %>%
+  filter(!contrast %in% contrasts_skip)
+deg_lists_df <- combined_degs %>%
   filter(!contrast %in% contrasts_skip)
 
 universe_n <- n_distinct(tested_unfilt$gene)
@@ -306,12 +315,13 @@ rank_contrast_lists <- function(df) {
   lists[lengths(lists) > 0]
 }
 
-ranked_lists <- rank_contrast_lists(tested_unfilt)
+ranked_lists <- rank_contrast_lists(deg_lists_df)
 message(
-  "RRA: ", length(ranked_lists), " contrasts, ", universe_n, " genes ranked"
+  "RRA: ", length(ranked_lists), " contrast DEG lists (sizes ",
+  paste(lengths(ranked_lists), collapse = ", "), "), N = ", universe_n
 )
 
-# aggregate over all tested genes, then keep the consensus genes
+# aggregate, then keep the consensus genes
 rra_all <- aggregateRanks(ranked_lists, N = universe_n, exact = TRUE)
 rra <- rra_all %>%
   filter(Name %in% consensus_degs$gene)
@@ -1089,13 +1099,16 @@ dev.off()
 # rerun RRA with each dataset removed to test whether a signature gene depends
 # on a single dataset
 
-# (full per-contrast ranked lists, as in the main RRA)
+# (per-contrast DEG lists as in the main RRA; N = genes tested in the
+# remaining dataset)
 loo_rra <- function(drop_dataset) {
-  sub <- tested_unfilt %>% filter(dataset != drop_dataset)
-  if (nrow(sub) == 0) return(NULL)
-  lists <- rank_contrast_lists(sub)
+  lists <- rank_contrast_lists(filter(deg_lists_df, dataset != drop_dataset))
   if (length(lists) < 2) return(NULL)
-  aggregateRanks(lists, N = n_distinct(sub$gene), exact = TRUE) %>%
+  n_tested <- tested_unfilt %>%
+    filter(dataset != drop_dataset) %>%
+    pull(gene) %>%
+    n_distinct()
+  aggregateRanks(lists, N = n_tested, exact = TRUE) %>%
     filter(Name %in% consensus_degs$gene) %>%
     rename(!!paste0("Score_drop_", drop_dataset) := Score)
 }
