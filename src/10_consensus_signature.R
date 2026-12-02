@@ -325,8 +325,11 @@ print(
 )
 
 # convert DEGs to ENTREZ -- required for signaturesearch downstream
-# gconvert can return several Entrez IDs per Ensembl gene; keep the first so
-# each gene occupies one row (and one slot in each top-N signature)
+# gconvert can return several Entrez IDs per Ensembl gene, and often lists
+# newer LOC placeholder IDs (e.g. 1249xxxxx) before the established ID that
+# LINCS uses. Keep ALL mapped IDs, joined with ";" in ascending numeric order,
+# so each gene still occupies one row (and one slot in each top-N signature)
+# while 11_signature_reversion.R can match whichever ID is in LINCS.
 entrez_raw <- gconvert(
   query = unique(consensus_degs$gene), target = "ENTREZGENE_ACC"
 )
@@ -335,8 +338,10 @@ message(
   sum(table(entrez_raw$input) > 1)
 )
 entrez_degs <- entrez_raw %>%
-  select(gene = input, entrez = target) %>%
-  distinct(gene, .keep_all = TRUE)
+  distinct(gene = input, entrez = target) %>%
+  arrange(gene, as.numeric(entrez)) %>%
+  group_by(gene) %>%
+  summarise(entrez = paste(entrez, collapse = ";"), .groups = "drop")
 
 # composite: average percentile rank of the three components. Summing them
 # raw let -log10(meta_pval) (range ~0-240) swamp -log10(RRA Score) (~0-6)

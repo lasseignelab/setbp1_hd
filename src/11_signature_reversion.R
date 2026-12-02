@@ -62,9 +62,10 @@ message("Loading in lincs2 annotation EH db...")
 
 ###### READ IN DATA ######
 
-# RRA signature
+# RRA signature (entrez holds every mapped Entrez ID, ";"-separated)
 rra_degs <- read_csv(
-  paste0(querypath, "rankaggregate_consensus_signature.csv")
+  paste0(querypath, "rankaggregate_consensus_signature.csv"),
+  col_types = cols(entrez = col_character())
 )
 # SETBP1 regulatory targets
 # Curated targets by Sasha Taluri
@@ -81,19 +82,27 @@ setbp1_targets_top <- read_csv(paste0(
 # genes available in LINCS DB
 db_genes <- h5read(lincs2, "rownames", drop = TRUE)
 
-# up vs down DEGs in signature
-degs_up <- rra_degs %>%
-  mutate(entrez = as.character(entrez)) %>%
-  filter(meta_logFC > 0.1) %>%
+# one Entrez ID per signature gene: the one present in the LINCS DB (the
+# lowest-numbered if several are), so a gene is not dropped just because its
+# first-listed ID is a newer LOC placeholder that LINCS does not have
+rra_degs_lincs <- rra_degs %>%
+  separate_longer_delim(entrez, delim = ";") %>%
   filter(entrez %in% db_genes) %>%
-  slice_min(Score, n = 100)
+  distinct(gene, .keep_all = TRUE)
+message(
+  "Signature genes with an Entrez ID in LINCS: ",
+  n_distinct(rra_degs_lincs$gene), " of ", n_distinct(rra_degs$gene)
+)
+
+# up vs down DEGs in signature
+degs_up <- rra_degs_lincs %>%
+  filter(meta_logFC > 0.1) %>%
+  slice_min(Score, n = 100, with_ties = FALSE)
 cat("Up genes summary... ", summary(degs_up), "\n", sep = " ")
 
-degs_down <- rra_degs %>%
-  mutate(entrez = as.character(entrez)) %>%
+degs_down <- rra_degs_lincs %>%
   filter(meta_logFC < -0.1) %>%
-  filter(entrez %in% db_genes) %>%
-  slice_min(Score, n = 100)
+  slice_min(Score, n = 100, with_ties = FALSE)
 cat("Down genes summary... ", summary(degs_down), "\n", sep = " ")
 
 ###### SIGNATURE REVERSION ######
