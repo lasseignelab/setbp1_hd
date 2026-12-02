@@ -948,7 +948,7 @@ dev.off()
 # 2) genes of interest (all tiers, including Excluded)
 goi <- c(
   "TRIM71", "HMGA2", "IGF2BP1", "IGF2BP2", "IGF2BP3", "MYCN",
-  "CCND1", "ARID3B", "DNMT3A", "DNMT3B"
+  "CCND1", "ARID3B", "DNMT3A", "DNMT3B", "PAX6", "EMX2", "OTX1", "OTX2", "EML1", "SOX2", "FOXP2"
 )
 goi_genes <- valid_degs_wide %>%
   filter(gene_name %in% goi | str_starts(gene_name, "CACN")) %>%
