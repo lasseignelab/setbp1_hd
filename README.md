@@ -1,6 +1,6 @@
 # *SETBP1*-HD: Intersection of Regulatory Analysis and Signature Reversion Uncovers Therapeutic Drugs and Targets
 ## Purpose
-This repository contains the code and analysis pipeline for identifying repurposable drugs for *SETBP1* Haploinsufficiency Disorder (*SETBP1*-HD). By deriving a consensus transcriptomic signature from *in-vitro* models and integrating it with *SETBP1* regulatory targets, we prioritize FDA-approved therapeutics (such as celecoxib and buspirone) capable of reversing disease-associated molecular disruptions.
+This repository contains the code and analysis pipeline for identifying repurposable drugs for *SETBP1* Haploinsufficiency Disorder (*SETBP1*-HD). By deriving a consensus transcriptomic signature from *in-vitro* models and integrating it with *SETBP1* regulatory targets, we prioritize FDA-approved therapeutics (such as cyclooxygenase inhibitors, e.g., celecoxib, and L-type calcium channel blockers, e.g., nimodipine) capable of reversing disease-associated molecular disruptions.
 
 ## Dependencies
 This codebase was built using the [CAPTURE](https://github.com/lasseignelab/capture) framework (cap version 1.0) and uses a combination of Conda environments and Docker containers to ensure reproducibility. Below are the environments/images required and the scripts that run within them:
@@ -61,7 +61,7 @@ src/
 ├── 09_job_analyze_degs.sh
 ├── 10_consensus_signature.R        # Derives the robust consensus transcriptomic signature across SETBP1-HD models.
 ├── 10_job_consensus_sig.sh
-├── 11_signature_reversion.R        # Queries the LINCS database to find drugs that reverse the consensus signature.
+├── 11_signature_reversion.R        # Queries the LINCS database to find drugs that reverse the consensus signature (WTCS FDR < 0.05), with drug-class enrichment and a replicated-genes-only sensitivity query.
 ├── 11_job_sigsearch.sh
 ├── 12_drugtarget_degs.R            # Intersects drug candidate targets with prioritized SETBP1 regulatory targets.
 ├── 12_job_drugtarget_degs.sh

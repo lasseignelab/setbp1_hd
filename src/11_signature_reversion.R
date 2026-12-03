@@ -19,6 +19,10 @@ parser$add_argument("-o", "--output_dir",
   metavar = "PATH",
   help = "Path to the results directory to read consensus signature and write signatureSearch results" # nolint
 )
+parser$add_argument("--skip_sensitivity",
+  action = "store_true", default = FALSE,
+  help = "Skip the second LINCS query built from replicated genes only"
+)
 
 # get command line options, if help option encountered print help and exit
 args <- parser$parse_args()
@@ -97,49 +101,180 @@ message(
   sum(!is.na(rep_genes$shared_direction))
 )
 
-# query = the 100 strongest replicated genes per direction, ranked by the
+# primary query = the 100 strongest genes per direction, ranked by the
 # replication p (ties broken on the pooled z); every query gene changes in the
-# same direction in Cardo and Shaw
+# same direction in Cardo and Shaw. Fewer than half reach q_rep < 0.1, so the
+# sensitivity query keeps only replicated genes (all of them that are in LINCS,
+# up to 100 per direction) to check that the drug hits do not depend on the
+# sub-threshold genes that fill out the primary query.
 n_query <- 100
-top_by_replication <- function(direction) {
+top_by_replication <- function(direction, replicated_only = FALSE) {
   rep_lincs %>%
-    filter(shared_direction == direction) %>%
+    filter(shared_direction == direction, replicated | !replicated_only) %>%
     arrange(p_rep, desc(abs(z_fe))) %>%
     slice_head(n = n_query)
 }
 degs_up <- top_by_replication("Up")
 degs_down <- top_by_replication("Down")
+rep_up <- top_by_replication("Up", replicated_only = TRUE)
+rep_down <- top_by_replication("Down", replicated_only = TRUE)
 
-for (q in list(Up = degs_up, Down = degs_down)) {
-  message(
-    unique(q$shared_direction), " query: ", nrow(q), " genes | ",
-    sum(q$replicated), " replicated (q_rep < 0.1) | max q_rep = ",
-    signif(max(q$q_rep), 3), " | max p_rep = ", signif(max(q$p_rep), 3)
-  )
-}
+iwalk(
+  list(
+    "Primary up" = degs_up, "Primary down" = degs_down,
+    "Replicated-only up" = rep_up, "Replicated-only down" = rep_down
+  ),
+  function(q, nm) {
+    message(
+      nm, " query: ", nrow(q), " genes | ",
+      sum(q$replicated), " replicated (q_rep < 0.1) | max q_rep = ",
+      signif(max(q$q_rep), 3), " | max p_rep = ", signif(max(q$p_rep), 3)
+    )
+  }
+)
 
 ###### SIGNATURE REVERSION ######
 
-# query LINCS signatures
-qsig_lincs <- qSig(
-  query = list(upset = degs_up$entrez, downset = degs_down$entrez),
-  gess_method = "LINCS",
-  refdb = lincs2
-)
-
-# calculate signature reversion metrics of query vs LINCS DB
-lincs <- gess_lincs(qsig_lincs, sortby = "WTCS", tau = FALSE, workers = 1)
+# query LINCS signatures and score every signature in the DB
+run_lincs <- function(up, down) {
+  qsig_lincs <- qSig(
+    query = list(upset = up$entrez, downset = down$entrez),
+    gess_method = "LINCS",
+    refdb = lincs2
+  )
+  gess_lincs(qsig_lincs, sortby = "WTCS", tau = FALSE, workers = 1)
+}
+lincs <- run_lincs(degs_up, degs_down)
 str(lincs)
 write_rds(lincs, paste0(filepath, "lincs_results.rds"))
 
-# filter for brain/CNS-derived/relevant cells (HEK cells often used in neuro)
+# reversal hits: significant negative connectivity (WTCS_FDR < 0.05) in
+# brain/CNS-derived/relevant cells (HEK cells often used in neuro). Every
+# downstream table (scripts 12, 13 and figure 5) starts from this set.
 brain_cells <- c("NEU", "SHSY5Y", "NPC", "HEK293", "HEK293T")
-lincs_brain <- lincs@result %>%
-  filter(cell %in% brain_cells) %>%
-  filter(WTCS < 0) %>%
+fdr_th <- 0.05
+lincs_brain_neg <- lincs@result %>%
+  filter(cell %in% brain_cells, WTCS < 0)
+lincs_brain <- lincs_brain_neg %>%
+  filter(WTCS_FDR < fdr_th) %>%
   arrange(WTCS)
+message(
+  "Brain-cell signatures with WTCS < 0: ", nrow(lincs_brain_neg),
+  " (", n_distinct(lincs_brain_neg$pert), " perturbagens) | WTCS_FDR < ",
+  fdr_th, ": ", nrow(lincs_brain), " (", n_distinct(lincs_brain$pert),
+  " perturbagens)"
+)
 head(lincs_brain)
 write_csv(lincs_brain, paste0(filepath, "lincs_braincells_results.csv"))
+
+###### DRUG CLASS (MOA) ENRICHMENT ######
+
+# a class where several drugs reverse the signature is more convincing than a
+# single compound. Per MOA: hypergeometric test of drugs with >= 1 significant
+# brain-cell reversal among drugs with >= 1 brain-cell signature. Drugs, not
+# BRD IDs, are the unit (one drug can have several BRD IDs). A drug profiled
+# in more brain cell lines has more chances to pass, so treat p as descriptive.
+pert_moa <- lincs_pert_info2 %>%
+  distinct(pert_id, .keep_all = TRUE) %>%
+  transmute(
+    pert = pert_id, drug = coalesce(pert_iname, pert_id),
+    pref_name, max_phase, MOA
+  )
+
+moa_enrichment <- function(res, min_class = 3) {
+  drugs <- res %>%
+    filter(cell %in% brain_cells) %>%
+    inner_join(pert_moa, by = "pert") %>%
+    filter(!is.na(MOA)) %>%
+    group_by(drug) %>%
+    summarise(
+      MOA = first(MOA),
+      approved = any(max_phase == 4, na.rm = TRUE),
+      reverser = any(WTCS < 0 & WTCS_FDR < fdr_th),
+      .groups = "drop"
+    )
+  n_drugs_total <- nrow(drugs)
+  n_rev_total <- sum(drugs$reverser)
+  drugs %>%
+    separate_longer_delim(MOA, delim = "; ") %>%
+    distinct(drug, MOA, .keep_all = TRUE) %>%
+    group_by(MOA) %>%
+    summarise(
+      n_drugs = n(),
+      n_reversers = sum(reverser),
+      n_approved_reversers = sum(reverser & approved),
+      reversers = paste(sort(drug[reverser]), collapse = "; "),
+      .groups = "drop"
+    ) %>%
+    filter(n_drugs >= min_class) %>%
+    mutate(
+      p = phyper(n_reversers - 1, n_drugs, n_drugs_total - n_drugs,
+        n_rev_total, lower.tail = FALSE
+      ),
+      padj = p.adjust(p, method = "BH")
+    ) %>%
+    arrange(p)
+}
+moa_primary <- moa_enrichment(lincs@result)
+message(
+  "MOA classes enriched for brain-cell reversers (BH < 0.1): ",
+  paste(moa_primary$MOA[moa_primary$padj < 0.1], collapse = ", ")
+)
+
+###### SENSITIVITY: REPLICATED-ONLY QUERY ######
+
+if (!args$skip_sensitivity) {
+  lincs_rep <- run_lincs(rep_up, rep_down)
+  write_rds(lincs_rep, paste0(filepath, "lincs_results_replicated_query.rds"))
+
+  both <- inner_join(
+    lincs@result %>% select(pert, cell, type, WTCS, WTCS_FDR),
+    lincs_rep@result %>%
+      select(pert, cell, type,
+        WTCS_rep_query = WTCS, WTCS_FDR_rep_query = WTCS_FDR
+      ),
+    by = c("pert", "cell", "type")
+  )
+  message(
+    "Spearman WTCS, primary vs replicated-only query (all ", nrow(both),
+    " signatures): ",
+    round(cor(both$WTCS, both$WTCS_rep_query, method = "spearman"), 3)
+  )
+
+  # brain-cell signatures that reverse with either query
+  sens_brain <- both %>%
+    filter(cell %in% brain_cells) %>%
+    mutate(
+      reverser = WTCS < 0 & WTCS_FDR < fdr_th,
+      reverser_rep_query = WTCS_rep_query < 0 & WTCS_FDR_rep_query < fdr_th
+    ) %>%
+    filter(reverser | reverser_rep_query) %>%
+    left_join(pert_moa, by = "pert") %>%
+    arrange(WTCS)
+  message(
+    "Brain-cell reversal signatures (primary): ", sum(sens_brain$reverser),
+    " | also significant with replicated-only query: ",
+    sum(sens_brain$reverser & sens_brain$reverser_rep_query),
+    " | same sign (WTCS < 0): ",
+    sum(sens_brain$reverser & sens_brain$WTCS_rep_query < 0),
+    " | significant only with replicated-only query: ",
+    sum(!sens_brain$reverser & sens_brain$reverser_rep_query)
+  )
+  write_csv(sens_brain, paste0(filepath, "lincs_braincells_sensitivity.csv"))
+
+  moa_primary <- moa_primary %>%
+    left_join(
+      moa_enrichment(lincs_rep@result) %>%
+        select(MOA,
+          n_reversers_rep_query = n_reversers, reversers_rep_query = reversers,
+          p_rep_query = p, padj_rep_query = padj
+        ),
+      by = "MOA"
+    )
+}
+write_csv(moa_primary, paste0(filepath, "moa_class_enrichment.csv"))
+
+###### ANNOTATE REVERSAL DRUGS ######
 
 # annotate drugs
 brain_drugs_anno <- lincs_brain %>%
