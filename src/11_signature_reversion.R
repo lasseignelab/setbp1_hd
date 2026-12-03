@@ -86,10 +86,7 @@ setbp1_targets_top <- read_csv(paste0(
 # genes available in LINCS DB
 db_genes <- h5read(lincs2, "rownames", drop = TRUE)
 
-# one Entrez ID per gene: the one present in the LINCS DB (the lowest-numbered
-# if several are), so a gene is not dropped just because its first-listed ID is
-# a newer LOC placeholder that LINCS does not have. Only genes that change in
-# the same direction in both datasets (shared_direction) can be queried.
+# one LINCS-mapped Entrez ID per gene with shared_direction
 rep_lincs <- rep_genes %>%
   filter(!is.na(shared_direction)) %>%
   separate_longer_delim(entrez, delim = ";") %>%
@@ -169,35 +166,36 @@ write_csv(lincs_brain, paste0(filepath, "lincs_braincells_results.csv"))
 
 ###### DRUG CLASS (MOA) ENRICHMENT ######
 
-# a class where several drugs reverse the signature is more convincing than a
-# single compound. Per MOA: hypergeometric test of drugs with >= 1 significant
-# brain-cell reversal among drugs with >= 1 brain-cell signature. Drugs, not
-# BRD IDs, are the unit (one drug can have several BRD IDs). A drug profiled
-# in more brain cell lines has more chances to pass, so treat p as descriptive.
+# Per MOA: hypergeometric test of drugs with >= 1 significant reversal drugs
+# NOTE: p is descriptive only (biased towards drugs tested in more brain cells)
 pert_moa <- lincs_pert_info2 %>%
   distinct(pert_id, .keep_all = TRUE) %>%
   transmute(
     pert = pert_id, drug = coalesce(pert_iname, pert_id),
     pref_name, max_phase, MOA
   )
+# one row per drug x MOA class (union of classes over the drug's BRD IDs)
+drug_moa <- pert_moa %>%
+  filter(!is.na(MOA)) %>%
+  separate_longer_delim(MOA, delim = "; ") %>%
+  distinct(drug, MOA)
 
 moa_enrichment <- function(res, min_class = 3) {
+  # drug-level status over all of its brain-cell signatures
   drugs <- res %>%
     filter(cell %in% brain_cells) %>%
     inner_join(pert_moa, by = "pert") %>%
-    filter(!is.na(MOA)) %>%
     group_by(drug) %>%
     summarise(
-      MOA = first(MOA),
       approved = any(max_phase == 4, na.rm = TRUE),
       reverser = any(WTCS < 0 & WTCS_FDR < fdr_th),
       .groups = "drop"
-    )
-  n_drugs_total <- nrow(drugs)
-  n_rev_total <- sum(drugs$reverser)
+    ) %>%
+    inner_join(drug_moa, by = "drug", relationship = "one-to-many")
+  # background: drugs with >= 1 brain-cell signature and >= 1 MOA class
+  n_drugs_total <- n_distinct(drugs$drug)
+  n_rev_total <- n_distinct(drugs$drug[drugs$reverser])
   drugs %>%
-    separate_longer_delim(MOA, delim = "; ") %>%
-    distinct(drug, MOA, .keep_all = TRUE) %>%
     group_by(MOA) %>%
     summarise(
       n_drugs = n(),
