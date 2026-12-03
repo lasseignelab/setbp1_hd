@@ -201,99 +201,201 @@ print(paste0("Number of consensus genes: "))
 length(unique(consensus_long$gene))
 
 ###### PRIORTIZE DEGS TO MAKE SIGNATURE ######
-### opt 1) high frequency DEGs ###
+### primary) replication across datasets ###
+print(paste0("Testing replication of each gene across datasets..."))
+# The two datasets are the independent units of replication, so each gets ONE
+# estimate per gene, taken at the neural progenitor stage:
+#   Cardo KOvsWT_15 -- day-15 progenitors. The Cardo KO effect is strongly
+#     stage-dependent (genome-wide logFC rho: day 15 vs day 21 = -0.53, day 15
+#     vs day 34 = -0.06), and day 15 is the stage that matches Shaw's NPCs.
+#     Day 34 is used below to flag a stage-robust core.
+#   Shaw NPC_HD -- limma's pooled contrast of the three HD lines vs the single
+#     WT line at the NPC stage. VUSvsWT, PATH2vsWT and PATH3vsWT all share that
+#     WT line, so treating them as separate studies would count Shaw 3 times.
+# Pooling all six contrasts in one random-effects meta-analysis was tried and
+# not kept: they do not estimate a common effect (median I^2 ~ 93%), so the
+# pooled estimate mostly reflected between-contrast variance.
+#
+# Test, on every gene tested in both datasets (so it does not depend on DEG
+# calls): p_rep = max(P_cardo, P_shaw) if the two logFC signs agree, else 1.
+# This is the 2-of-2 partial conjunction test (Benjamini & Heller 2008): it is
+# small only when the gene changes in the same direction in BOTH datasets.
+# Using two-sided P values already accounts for testing either direction.
+# q_rep = BH across genes. Effect size: fixed-effect (inverse-variance) pooled
+# logFC. Cochran's Q p is descriptive only; k = 2 cannot support a tau^2.
+rep_contrasts <- c(cardo = "KOvsWT_15", shaw = "NPC_HD")
+core_contrast <- "KOvsWT_34" # later Cardo stage: flags a stage-robust core
+q_rep_th <- 0.1 # same FDR as the per-contrast DEG calls in 08_find_degs.R
+
+# contrasts shown alongside the test (descriptive only, not pooled)
+describe_contrasts <- c(
+  "KOvsWT_15", "KOvsWT_21", "KOvsWT_34",
+  "VUSvsWT", "PATH2vsWT", "PATH3vsWT", "NPC_HD", "IPSC_HD"
+)
+
+# limma's P.Value = 2 * pt(-|t|, df.total), and df.total is the same for every
+# gene within a contrast. The CSVs round P to 6 decimals (P < 5e-7 is stored
+# as 0), so recover df.total from mid-range P values and recompute P from t.
+contrast_df <- combined_unfilt %>%
+  filter(P.Value > 0.01, P.Value < 0.5) %>%
+  group_by(dataset, contrast) %>%
+  slice_head(n = 200) %>%
+  mutate(df = map2_dbl(t, P.Value, function(tt, pp) {
+    uniroot(function(d) 2 * pt(-abs(tt), d) - pp, c(1, 1e4), tol = 1e-8)$root
+  })) %>%
+  summarise(df_total = median(df), df_sd = sd(df), .groups = "drop")
+print(contrast_df)
+stopifnot(all(contrast_df$df_sd < 0.1))
+
+# per-gene logFC, SE and exact P for one contrast
+contrast_stats <- function(con) {
+  combined_unfilt %>%
+    filter(contrast == con) %>%
+    left_join(contrast_df, by = c("dataset", "contrast")) %>%
+    transmute(
+      gene, gene_name, logFC,
+      se = logFC / t,
+      P = 2 * pt(-abs(t), df_total)
+    ) %>%
+    filter(is.finite(se), se > 0)
+}
+
+# replication test + fixed-effect pooled logFC for two contrasts
+replicate_pair <- function(con_a, con_b) {
+  inner_join(
+    contrast_stats(con_a),
+    select(contrast_stats(con_b), -gene_name),
+    by = "gene", suffix = c("_a", "_b")
+  ) %>%
+    mutate(
+      shared_direction = case_when(
+        logFC_a > 0 & logFC_b > 0 ~ "Up",
+        logFC_a < 0 & logFC_b < 0 ~ "Down",
+        TRUE ~ NA_character_
+      ),
+      p_rep = if_else(is.na(shared_direction), 1, pmax(P_a, P_b)),
+      q_rep = p.adjust(p_rep, method = "BH"),
+      w_a = 1 / se_a^2,
+      w_b = 1 / se_b^2,
+      fe_logFC = (w_a * logFC_a + w_b * logFC_b) / (w_a + w_b),
+      fe_se = sqrt(1 / (w_a + w_b)),
+      z_fe = fe_logFC / fe_se,
+      Q_p = pchisq(
+        w_a * (logFC_a - fe_logFC)^2 + w_b * (logFC_b - fe_logFC)^2,
+        df = 1, lower.tail = FALSE
+      )
+    ) %>%
+    select(-w_a, -w_b)
+}
+
+rep_primary <- replicate_pair(rep_contrasts[["cardo"]], rep_contrasts[["shaw"]])
+rep_core <- replicate_pair(core_contrast, rep_contrasts[["shaw"]]) %>%
+  select(gene, core_direction = shared_direction, core_q_rep = q_rep)
+
+# per-contrast logFC and adj.P for every contrast of interest
+contrast_desc <- combined_unfilt %>%
+  filter(contrast %in% describe_contrasts) %>%
+  mutate(contrast = factor(contrast, levels = describe_contrasts)) %>%
+  arrange(contrast) %>%
+  select(gene, contrast, dataset, logFC, adj.P.Val) %>%
+  pivot_wider(
+    names_from = c(contrast, dataset),
+    values_from = c(logFC, adj.P.Val),
+    names_glue = "{contrast}_{dataset}_{.value}",
+    names_vary = "slowest"
+  )
+desc_lfc_cols <- grep("_logFC$", names(contrast_desc), value = TRUE)
+
+# DEG support (the old frequency count), for reference
+deg_counts <- combined_degs %>%
+  filter(!contrast %in% contrasts_skip) %>%
+  group_by(gene) %>%
+  summarise(
+    n_deg_contrasts = n_distinct(contrast),
+    n_deg_datasets  = n_distinct(dataset),
+    .groups = "drop"
+  )
+
+# convert genes to ENTREZ -- required for signaturesearch downstream
+# gconvert can return several Entrez IDs per Ensembl gene, and often lists
+# newer LOC placeholder IDs (e.g. 1249xxxxx) before the established ID that
+# LINCS uses. Keep ALL mapped IDs, joined with ";" in ascending numeric order,
+# so each gene still occupies one row while 11_signature_reversion.R can match
+# whichever ID is in LINCS.
+entrez_raw <- gconvert(
+  query = unique(c(rep_primary$gene, consensus_degs$gene)),
+  target = "ENTREZGENE_ACC"
+)
+message(
+  "Ensembl genes with >1 Entrez ID: ",
+  sum(table(entrez_raw$input) > 1)
+)
+entrez_degs <- entrez_raw %>%
+  distinct(gene = input, entrez = target) %>%
+  filter(!is.na(entrez), entrez != "nan") %>%
+  arrange(gene, as.numeric(entrez)) %>%
+  group_by(gene) %>%
+  summarise(entrez = paste(entrez, collapse = ";"), .groups = "drop")
+
+rep_status_levels <- c("Up (core)", "Up", "Down", "Down (core)", "Not replicated")
+
+replication <- rep_primary %>%
+  rename(
+    cardo_logFC = logFC_a, cardo_se = se_a, cardo_P = P_a,
+    shaw_logFC = logFC_b, shaw_se = se_b, shaw_P = P_b
+  ) %>%
+  left_join(rep_core, by = "gene") %>%
+  mutate(
+    replicated = q_rep < q_rep_th,
+    # also replicates with Cardo day 34, in the same direction
+    core = replicated & !is.na(core_direction) &
+      core_q_rep < q_rep_th & core_direction == shared_direction,
+    rep_status = factor(
+      case_when(
+        !replicated ~ "Not replicated",
+        core ~ paste0(shared_direction, " (core)"),
+        TRUE ~ shared_direction
+      ),
+      levels = rep_status_levels
+    )
+  ) %>%
+  left_join(deg_counts, by = "gene") %>%
+  mutate(across(c(n_deg_contrasts, n_deg_datasets), ~ replace_na(.x, 0L))) %>%
+  left_join(entrez_degs, by = "gene") %>%
+  left_join(contrast_desc, by = "gene") %>%
+  arrange(p_rep, desc(abs(z_fe))) %>%
+  mutate(rep_rank = row_number()) %>%
+  relocate(gene, gene_name, rep_rank, shared_direction, rep_status, replicated,
+           core, p_rep, q_rep, fe_logFC, fe_se, z_fe, Q_p)
+stopifnot(!anyDuplicated(replication$gene))
+
+rep_signature <- replication %>% filter(replicated)
+
+message(
+  "Genes tested in both datasets: ", nrow(replication),
+  " | replicated (q_rep < ", q_rep_th, "): ", nrow(rep_signature),
+  " (", sum(rep_signature$shared_direction == "Up"), " up / ",
+  sum(rep_signature$shared_direction == "Down"), " down)",
+  " | core (also with ", core_contrast, "): ", sum(rep_signature$core),
+  " | q_rep < 0.05: ", sum(replication$q_rep < 0.05)
+)
+message(
+  "Replicated genes with heterogeneous magnitude (Q p < 0.05): ",
+  sum(rep_signature$Q_p < 0.05)
+)
+print(table(replication$rep_status))
+
+write_csv(replication, paste0(outdir, "replication_all_genes.csv"))
+write_csv(rep_signature, paste0(outdir, "replication_consensus_genes.csv"))
+
+### comparator 1) high frequency DEGs ###
 print(paste0("Finding high-frequency ('majority vote') DEGs..."))
 freq_degs <- consensus_long %>%
   select(!c(metric, value)) %>%
   distinct() %>%
   add_count(gene)
 
-### opt 2) meta-analysis per gene ###
-print(paste0("Finding effect size meta analysis DEGs..."))
-# random-effects meta-analysis; REML can fail to converge with k = 2-4
-# contrasts (e.g. GRM3), so fall back to DerSimonian-Laird for those genes
-fit_meta <- function(d) {
-  fit <- tryCatch(
-    rma(yi = d$logFC, sei = d$se_logFC, method = "REML"),
-    error = function(e) NULL
-  )
-  if (is.null(fit)) {
-    fit <- tryCatch(
-      rma(yi = d$logFC, sei = d$se_logFC, method = "DL"),
-      error = function(e) {
-        message("Meta-analysis failed for gene: ", unique(d$gene_name), " ",
-                e$message)
-        NULL
-      }
-    )
-  }
-  fit
-}
-
-tested_unfilt <- combined_unfilt %>%
-  filter(!contrast %in% contrasts_skip)
-
-meta_input <- tested_unfilt %>%
-  filter(gene %in% unique(consensus_degs$gene))
-if (!"se_logFC" %in% names(meta_input)) {
-  meta_input <- meta_input %>% mutate(se_logFC = logFC / t)
-}
-meta_input <- meta_input %>%
-  filter(is.finite(logFC), is.finite(se_logFC), se_logFC > 0)
-
-meta_results <- meta_input %>%
-  group_by(gene) %>%
-  nest() %>%
-  mutate(meta = map(data, fit_meta)) %>%
-  mutate(
-    meta_method = map_chr(meta, ~ if (!is.null(.x)) .x$method else NA_character_),
-    meta_logFC = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$b)     else NA_real_),
-    meta_pval  = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$pval)  else NA_real_),
-    meta_ci_lb = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$ci.lb) else NA_real_),
-    meta_ci_ub = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$ci.ub) else NA_real_),
-    # standard error, number of contrasts, and heterogeneity statistics
-    meta_se   = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$se)    else NA_real_),
-    meta_k     = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$k)     else NA_real_),
-    meta_i2    = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$I2)    else NA_real_),
-    meta_tau2  = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$tau2)  else NA_real_),
-    meta_qep   = map_dbl(meta, ~ if (!is.null(.x)) as.numeric(.x$QEp)   else NA_real_)
-  ) %>%
-  select(-data, -meta) %>%
-  ungroup()
-
-meta_stats <- meta_results %>%
-  left_join(distinct(consensus_degs[, c("gene", "gene_name")]), by = "gene") %>%
-  distinct()
-
-# BH-adjust meta-analysis p-values across all genes tested
-meta_stats <- meta_stats %>%
-  mutate(meta_padj = p.adjust(meta_pval, method = "BH"))
-
-summary(meta_stats)
-write_csv(meta_stats, paste0(outdir, "metaanalysis_degs.csv"))
-
-#### sign concordance of logFC across contrasts ####
-sign_stats <- consensus_degs %>%
-  group_by(gene) %>%
-  summarise(
-    n_sig_contrasts = dplyr::first(n_contrasts),
-    n_datasets      = dplyr::first(n_datasets),
-    n_up            = sum(logFC > 0),
-    n_down          = sum(logFC < 0),
-    prop_concordant = max(sum(logFC > 0), sum(logFC < 0)) / dplyr::n(),
-    sign_consistent = (sum(logFC > 0) == 0) | (sum(logFC < 0) == 0),
-    max_abs_logFC   = max(abs(logFC)),
-    .groups = "drop"
-  )
-
-# print sign concordance for key genes
-sign_stats %>%
-  left_join(distinct(consensus_degs[, c("gene", "gene_name")]), by = "gene") %>%
-  filter(gene_name %in% c("LIN28A", "SPON1", "ROBO1", "PSMG3", "ISL2", "CACNB2")) %>%
-  print()
-
-
-### opt 3) robust rank aggregate -- create ranked lists per contrast ###
+### comparator 2) robust rank aggregate -- create ranked lists per contrast ###
 print(paste0("Finding robust rank aggregate (RRA) DEGs..."))
 # Each list is that contrast's own DEG list (|logFC| > 0.5 and adj.P < 0.1,
 # from 08_find_degs.R), with N = every gene tested. This is the partial
@@ -305,10 +407,13 @@ print(paste0("Finding robust rank aggregate (RRA) DEGs..."))
 # ignores effect size (favouring highly expressed, small-effect genes) and
 # gives full weight to near-empty contrasts (PATH3vsWT: 6 DEGs, IPSC_HD: 10).
 # With partial lists the Score tracks how many lists a gene is in, so RRA and
-# the frequency method are NOT independent lines of evidence.
+# the frequency method are NOT independent lines of evidence. VUSvsWT and
+# PATH2vsWT share a WT line, so RRA also double-counts Shaw; it is kept only as
+# a comparator to the replication test.
 # P.Value gives the same order as adj.P.Val but without BH ties; |t| breaks
-# the remaining ties among rounded P = 0 genes. Ranking is direction-agnostic;
-# sign agreement is handled by the meta-analysis/tiers.
+# the remaining ties among rounded P = 0 genes. Ranking is direction-agnostic.
+tested_unfilt <- combined_unfilt %>%
+  filter(!contrast %in% contrasts_skip)
 deg_lists_df <- combined_degs %>%
   filter(!contrast %in% contrasts_skip)
 
@@ -343,229 +448,67 @@ rra <- rra_all %>%
   filter(Name %in% consensus_degs$gene)
 write_csv(rra, paste0(outdir, "rankaggregate_degs.csv"))
 
-## Composite Scores from RRA, Meta Analysis, and Freq-Weight ##
-print(
-  paste0(
-    "Finding composite scores by RRA, meta analysis, and frequency weight..."
-  )
-)
-
-# convert DEGs to ENTREZ -- required for signaturesearch downstream
-# gconvert can return several Entrez IDs per Ensembl gene, and often lists
-# newer LOC placeholder IDs (e.g. 1249xxxxx) before the established ID that
-# LINCS uses. Keep ALL mapped IDs, joined with ";" in ascending numeric order,
-# so each gene still occupies one row (and one slot in each top-N signature)
-# while 11_signature_reversion.R can match whichever ID is in LINCS.
-entrez_raw <- gconvert(
-  query = unique(consensus_degs$gene), target = "ENTREZGENE_ACC"
-)
-message(
-  "Ensembl genes with >1 Entrez ID: ",
-  sum(table(entrez_raw$input) > 1)
-)
-entrez_degs <- entrez_raw %>%
-  distinct(gene = input, entrez = target) %>%
-  arrange(gene, as.numeric(entrez)) %>%
-  group_by(gene) %>%
-  summarise(entrez = paste(entrez, collapse = ";"), .groups = "drop")
-
-# composite: average percentile rank of the three components. Summing them
-# raw let -log10(meta_pval) (range ~0-240) swamp -log10(RRA Score) (~0-6)
-# and log2(n) (~1-2). Higher composite_score = stronger evidence.
-composite_scores <- freq_degs %>%
-  distinct(gene, n) %>%
-  left_join(entrez_degs, by = "gene") %>%
-  left_join(meta_stats, by = "gene") %>%
-  left_join(rra, by = c("gene" = "Name")) %>%
-  mutate(
-    pct_meta = percent_rank(-meta_pval),
-    pct_rra  = percent_rank(-Score),
-    pct_freq = percent_rank(n),
-    composite_score = (pct_meta + pct_rra + pct_freq) / 3
-  )
-stopifnot(!anyDuplicated(composite_scores$gene))
-
-# save scores across methods for DEGs + composite scores
-write_csv(
-  composite_scores, paste0(outdir, "composite_aggregate_all_scores_degs.csv")
-)
-
 ###### FILTER AND SAVE SIGNATURES ######
+gene_names <- distinct(consensus_degs, gene, gene_name)
 
 # save majority/high freq signature
-top_freq <- composite_scores %>%
-  select(gene, gene_name, entrez, n) %>%
-  left_join(select(meta_stats, gene, meta_pval), by = "gene") %>%
+top_freq <- freq_degs %>%
+  distinct(gene, gene_name, n) %>%
+  left_join(entrez_degs, by = "gene") %>%
+  left_join(select(replication, gene, p_rep), by = "gene") %>%
   mutate(method = "majority") %>%
-  # n has heavy ties; break them on meta-analysis p so the signature is
-  # exactly numsig genes (size-matched with the other methods)
-  arrange(desc(n), meta_pval) %>%
-  slice_head(n = numsig) %>%
-  select(-meta_pval)
+  # n has heavy ties; break them on the replication p (genes not tested in
+  # both datasets go last) so the signature is exactly numsig genes
+  arrange(desc(n), p_rep) %>%
+  slice_head(n = numsig)
 print(
   paste0(
     length(
       unique(top_freq$gene)
-    ), " DEGs with frequencies: ", unique(top_freq$n)
+    ), " DEGs with frequencies: ", paste(unique(top_freq$n), collapse = ", ")
   )
 )
 
 write_csv(top_freq, paste0(outdir, "majorityfreq_consensus_signature.csv"))
 
-# save meta analysis signature
-meta_a <- composite_scores %>%
-  select(gene, gene_name, entrez, meta_pval, meta_logFC) %>%
-  distinct() %>%
-  slice_min(meta_pval, n = numsig, with_ties = FALSE) %>%
-  mutate(method = "meta_a")
-
-write_csv(meta_a, paste0(outdir, "metaanalysis_consensus_signature.csv"))
-
 # save RRA signature
-rra_results <- composite_scores %>%
-  distinct() %>%
+rra_results <- rra %>%
+  rename(gene = Name) %>%
+  left_join(gene_names, by = "gene") %>%
+  left_join(entrez_degs, by = "gene") %>%
   slice_min(order_by = Score, n = numsig, with_ties = FALSE) %>%
-  mutate(method = "RRA") %>%
-  select(gene, gene_name, entrez, Score, meta_logFC, method)
+  mutate(method = "RRA")
 
 write_csv(rra_results, paste0(outdir, "rankaggregate_consensus_signature.csv"))
 
-# save composite score signature
-composite_signature <- composite_scores %>%
-  mutate(method = "CompositeScore") %>%
-  slice_max(composite_score, n = numsig, with_ties = FALSE)
-
-write_csv(
-  composite_signature, paste0(
-    outdir, "compositescore_consensus_signature.csv"
-  )
+# signatures compared throughout (Ensembl IDs)
+sig_list_ens <- list(
+  Replication = rep_signature$gene,
+  RRA = rra_results$gene,
+  Freq = top_freq$gene
 )
-
-###### RRA-META SIGNATURE + CONFIDENCE TIERS ######
-# signature_call: RRA Score + meta-analysis |logFC| (the signature membership
-#   call, with the sign of meta_logFC attached). It does NOT test the
-#   meta-analysis p-value, so "Not in signature" does not mean a gene is
-#   non-significant or inconsistent.
-# meta_direction: direction from the meta-analysis alone (meta_logFC sign,
-#   gated on meta_padj and sign consistency across contrasts).
-# Tier: adds meta-analysis p, sign consistency, heterogeneity, and dataset
-#   support to grade confidence within the signature. Only Tier1 requires
-#   sign consistency, low heterogeneity and support from both datasets;
-lfc_th    <- 0.1     # meta-analysis |logFC| threshold
-rra_th    <- 0.05    # threshold on the RRA Score (a p-value)
-meta_p_th <- 0.05    # threshold on the (unadjusted) meta-analysis p-value
-i2_th     <- 75      # I^2 (%) above this = substantial between-contrast heterogeneity
-
-rra_meta <- rra %>%
-  inner_join(meta_stats, by = c("Name" = "gene")) %>%
-  left_join(sign_stats,  by = c("Name" = "gene")) %>%
-  mutate(
-    # -log10 of the RRA Score for plotting; threshold Score itself
-    neg_log10_RRA = -log10(Score),
-    ci_width = meta_ci_ub - meta_ci_lb,
-    ci_excludes_zero = sign(meta_ci_lb) == sign(meta_ci_ub),
-
-    passes_rra  = Score < rra_th,
-    passes_lfc  = abs(meta_logFC) > lfc_th,
-    passes_meta = meta_pval < meta_p_th,
-    passes_sign = sign_consistent,
-    het_exempt_k2 = meta_k < 3 & !is.na(meta_i2) & meta_i2 >= i2_th,
-    passes_het  = is.na(meta_i2) | meta_k < 3 | meta_i2 < i2_th,
-    passes_data = n_datasets >= 2,
-
-    signature_call = case_when(
-      meta_logFC >  lfc_th & Score < rra_th ~ "Upregulated",
-      meta_logFC < -lfc_th & Score < rra_th ~ "Downregulated",
-      TRUE ~ "Not in signature"
-    ),
-
-    meta_direction = case_when(
-      is.na(meta_padj) | meta_padj >= meta_p_th ~ "Not significant",
-      !sign_consistent                          ~ "Inconsistent sign",
-      meta_logFC > 0                            ~ "Up",
-      TRUE                                      ~ "Down"
-    ),
-
-    Tier = case_when(
-      passes_rra & passes_lfc & passes_meta &
-        passes_sign & passes_het & passes_data      ~ "Tier1_high_confidence",
-      passes_rra & passes_lfc & passes_meta         ~ "Tier2_supported",
-      signature_call != "Not in signature"          ~ "Tier3_exploratory",
-      TRUE                                          ~ "Excluded"
-    )
-  )
-
-table(rra_meta$Tier)
-table(rra_meta$signature_call, rra_meta$Tier)
-table(rra_meta$meta_direction, rra_meta$signature_call)
-
-# number of signature genes failing each additional tier criterion
-rra_meta %>%
-  filter(signature_call != "Not in signature") %>%
-  summarise(
-    n                = dplyr::n(),
-    fail_meta_p      = sum(!passes_meta,  na.rm = TRUE),
-    fail_sign        = sum(!passes_sign,  na.rm = TRUE),
-    fail_het         = sum(!passes_het,   na.rm = TRUE),
-    het_exempt_k2    = sum(het_exempt_k2, na.rm = TRUE),
-    fail_one_dataset = sum(!passes_data,  na.rm = TRUE)
-  ) %>%
-  print()
-
-# same, by tier
-rra_meta %>%
-  group_by(Tier) %>%
-  summarise(
-    n                = dplyr::n(),
-    fail_sign        = sum(!passes_sign,  na.rm = TRUE),
-    fail_het         = sum(!passes_het,   na.rm = TRUE),
-    het_exempt_k2    = sum(het_exempt_k2, na.rm = TRUE),
-    single_dataset   = sum(!passes_data,  na.rm = TRUE)
-  ) %>%
-  print()
-
-rra_meta_filt <- rra_meta %>% filter(signature_call != "Not in signature")
-tier1 <- rra_meta %>% filter(Tier == "Tier1_high_confidence")
-
-write_csv(rra_meta,      paste0(outdir, "RRA_meta_DEGs.csv"))
-write_csv(rra_meta_filt, paste0(outdir, "RRA_meta_consensus_signature.csv"))
-write_csv(tier1,         paste0(outdir, "RRA_meta_tier1_signature.csv"))
-
-# evidence-ranked table for biological claims. Separate from signature_call,
-# which selects for RRA rank consistency and admits genes that are not
-# significant in the meta-analysis.
-evidence_set <- rra_meta %>%
-  filter(n_datasets >= 2, sign_consistent, meta_padj < meta_p_th) %>%
-  arrange(desc(abs(meta_logFC)))
-write_csv(evidence_set, paste0(outdir, "evidence_ranked_genes.csv"))
-
-message("Evidence-ranked set: ", nrow(evidence_set), " genes | also in signature_call: ",
-        sum(evidence_set$signature_call != "Not in signature"))
-message("Signature genes NOT significant in the meta-analysis: ",
-        sum(rra_meta_filt$meta_direction == "Not significant"), " of ", nrow(rra_meta_filt))
 
 ###### VALIDATION ######
 ## compare overlap between options for finding signature ##
-compare_sigs <- top_freq %>%
-  bind_rows(
-    rra_results, meta_a, composite_signature
-  ) %>%
-  select(gene, method) %>%
+compare_sigs <- imap_dfr(sig_list_ens, ~ tibble(gene = .x, method = .y)) %>%
   distinct() %>%
   mutate(value = 1) %>%
   pivot_wider(names_from = method, values_from = value, values_fill = 0) %>%
   column_to_rownames(var = "gene")
 
-# plot DEGs across data sets for signature genes
-dataset_sig_degs <- consensus_wide %>%
-  select(gene, gene_name, contains("_logFC")) %>%
-  inner_join(
-    composite_scores %>%
-      select(gene),
-    by = "gene"
+# per-contrast DEG logFC (NA = not a DEG in that contrast) for the consensus
+# genes and the replicated genes. Built from every DEG, not consensus_wide, so
+# a replicated gene that is a DEG in only one contrast still shows it.
+dataset_sig_degs <- combined_degs %>%
+  filter(
+    !contrast %in% contrasts_skip,
+    gene %in% union(consensus_degs$gene, rep_signature$gene)
   ) %>%
-  select(!contains("se_logFC")) %>%
-  distinct()
+  select(gene, gene_name, contrast, dataset, logFC) %>%
+  unite("contrast_dataset", contrast, dataset) %>%
+  mutate(contrast_dataset = paste0(contrast_dataset, "_logFC")) %>%
+  distinct(gene, contrast_dataset, .keep_all = TRUE) %>%
+  pivot_wider(names_from = contrast_dataset, values_from = logFC)
 
 safely_plot({
 png(
@@ -635,7 +578,7 @@ mat_cols <- colnames(valid_degs_wide)[3:ncol(valid_degs_wide)]
 col_groups <- case_when(
   grepl("_cardo_logFC$", mat_cols) ~ "cardo",
   grepl("_shaw_logFC$", mat_cols) ~ "shaw",
-  mat_cols == "meta_logFC" ~ "meta",
+  mat_cols == "fe_logFC" ~ "pooled",
   TRUE ~ "validation"
 )
 
@@ -643,7 +586,7 @@ col_groups <- case_when(
 col_anno_colors <- c(
   "cardo"      = "#984EA3", # Purple
   "shaw"       = "#377EB8", # Blue
-  "meta"       = "#4DAF4A", # Green
+  "pooled"     = "#4DAF4A", # Green (fixed-effect pooled logFC)
   "validation" = "black" # Black
 )
 
@@ -654,17 +597,18 @@ column_ha <- HeatmapAnnotation(
   show_annotation_name = FALSE
 )
 
-# color scale for logFC
-# na.rm: genes whose meta-analysis did not converge (e.g. GRM3) have NA logFC
-max_lfc <- max(abs(meta_stats$meta_logFC), na.rm = TRUE)
-col_fun <- circlize::colorRamp2(
-  c(-max_lfc, 0, max_lfc), c("blue", "white", "red")
-)
-
 # prepare Matrix
 plot_mat <- as.matrix(valid_degs_wide[, 3:ncol(valid_degs_wide)])
 rownames(plot_mat) <- valid_degs_wide$gene
 plot_clust <- cluster_na_matrix(plot_mat)
+
+# color scale for logFC: 99th percentile of |logFC| across the DEG matrix, so
+# a few very large Cardo fold changes do not wash out everything else
+# (colorRamp2 clamps values beyond the range)
+max_lfc <- unname(quantile(abs(plot_mat), 0.99, na.rm = TRUE))
+col_fun <- circlize::colorRamp2(
+  c(-max_lfc, 0, max_lfc), c("blue", "white", "red")
+)
 
 # plot
 safely_plot({
@@ -845,12 +789,6 @@ heatmap_by_method <- function(full_deg_df, genes, gene_data, title) {
 }
 
 # plot heatmap for each method
-sig_list_ens <- list(
-  Composite = c(composite_signature)$gene,
-  RRA = c(rra_results)$gene,
-  Meta = c(meta_a)$gene,
-  Freq = c(top_freq)$gene
-)
 hm_list <- lapply(seq_along(sig_list_ens), function(sig) {
   heatmap_by_method(
     full_deg_df = valid_degs_wide,
@@ -872,62 +810,57 @@ for (plot in hm_list) {
 dev.off()
 }, "validation_anno_by_sig")
 
-# compare RRA alone to RRA-meta
-excluded <- setdiff(rra_results$gene_name, rra_meta_filt$gene_name)
-excluded_genes <- rra_meta %>%
-  filter(gene_name %in% excluded)
 
-rra_meta_exc <- heatmap_by_method(
-  valid_degs_wide,
-  excluded_genes$Name,
-  pathways_wide,
-  title = "RRA Genes Excluded by Meta logFC Threshold"
+### heatmaps annotated by replication status ###
+status_colors <- c(
+  "Up (core)"          = "#B2182B",
+  "Up"                 = "#F4A582",
+  "Down"               = "#92C5DE",
+  "Down (core)"        = "#2166AC",
+  "Not replicated"     = "#BDBDBD",
+  "Not tested in both" = "white"
 )
-# save all plots to one PDF
-safely_plot({
-pdf(
-  paste0(outdir, "heatmap_rra_meta_excluded.pdf"),
-  width = 10, height = 18
-)
-draw(rra_meta_exc)
-dev.off()
-}, "rra_meta_excluded_genes")
-
-
-### heatmaps annotated by RRA-meta confidence tier ###
-tier_colors <- c(
-  "Tier1_high_confidence" = "#1B7837",
-  "Tier2_supported"       = "#7FBF7B",
-  "Tier3_exploratory"     = "#C7E9C0",
-  "Excluded"              = "#969696",
-  "Not in RRA-meta"       = "white"
+validation_cols <- setdiff(
+  names(valid_degs_wide), c("gene", "gene_name", names(dataset_sig_degs))
 )
 
-# builds a logFC heatmap (per-contrast + validation + meta-analysis logFC) for
-# the given Ensembl IDs, with a Tier row annotation
-heatmap_by_tier <- function(genes, title, show_names = TRUE) {
-  plot_data <- valid_degs_wide %>%
-    filter(gene %in% genes) %>%
+# logFC heatmap for the given Ensembl IDs: every contrast's logFC (shown for
+# all genes, as used by the replication test), validation-study logFC (NA =
+# not a DEG there), and the pooled logFC, with a replication-status annotation
+heatmap_by_replication <- function(genes, title, show_names = TRUE) {
+  plot_data <- tibble(gene = unique(genes)) %>%
     left_join(
-      rra_meta %>% select(Name, meta_logFC, Tier),
-      by = c("gene" = "Name")
+      replication %>%
+        select(gene, gene_name, all_of(desc_lfc_cols), fe_logFC, rep_status),
+      by = "gene"
+    ) %>%
+    left_join(
+      valid_degs_wide %>%
+        select(gene, valid_name = gene_name, all_of(validation_cols)),
+      by = "gene"
     ) %>%
     mutate(
-      Tier = factor(
-        replace_na(Tier, "Not in RRA-meta"), levels = names(tier_colors)
+      gene_name = coalesce(gene_name, valid_name, gene),
+      rep_status = factor(
+        replace_na(as.character(rep_status), "Not tested in both"),
+        levels = names(status_colors)
       )
-    )
+    ) %>%
+    select(-valid_name)
 
   mat <- plot_data %>%
-    select(-gene, -gene_name, -Tier) %>%
+    select(all_of(desc_lfc_cols), all_of(validation_cols), fe_logFC) %>%
     as.matrix()
+  colnames(mat) <- sub("_logFC$", "", colnames(mat))
   rownames(mat) <- plot_data$gene
   clust <- cluster_na_matrix(mat)
 
   mat_groups <- case_when(
-    grepl("_cardo_logFC$", colnames(mat)) ~ "cardo",
-    grepl("_shaw_logFC$", colnames(mat)) ~ "shaw",
-    colnames(mat) == "meta_logFC" ~ "meta",
+    colnames(mat) %in% sub("_logFC$", "", desc_lfc_cols) &
+      grepl("_cardo$", colnames(mat)) ~ "cardo",
+    colnames(mat) %in% sub("_logFC$", "", desc_lfc_cols) &
+      grepl("_shaw$", colnames(mat)) ~ "shaw",
+    colnames(mat) == "fe" ~ "pooled",
     TRUE ~ "validation"
   )
 
@@ -940,11 +873,13 @@ heatmap_by_tier <- function(genes, title, show_names = TRUE) {
     show_row_names = show_names,
     row_names_gp = gpar(fontsize = 7),
     cluster_rows = clust$rows,
-    cluster_columns = clust$cols,
+    cluster_columns = FALSE,
     show_row_dend = FALSE,
     left_annotation = rowAnnotation(
-      Tier = plot_data$Tier,
-      col = list(Tier = tier_colors[levels(droplevels(plot_data$Tier))])
+      Replication = plot_data$rep_status,
+      col = list(
+        Replication = status_colors[levels(droplevels(plot_data$rep_status))]
+      )
     ),
     top_annotation = HeatmapAnnotation(
       Source = mat_groups,
@@ -956,53 +891,60 @@ heatmap_by_tier <- function(genes, title, show_names = TRUE) {
   )
 }
 
-# 1) all signature genes (Tier 1-3; i.e. not Excluded)
-tiered_genes <- rra_meta %>% filter(Tier != "Excluded") %>% pull(Name)
-
+# 1) replicated genes
 safely_plot({
-pdf(paste0(outdir, "heatmap_tiered_signature.pdf"), width = 10, height = 20)
-draw(heatmap_by_tier(
-  tiered_genes,
-  title = paste0("RRA-Meta Signature Genes by Tier (n = ", length(tiered_genes), ")"),
-  show_names = length(tiered_genes) <= 150
+pdf(paste0(outdir, "heatmap_replicated_signature.pdf"), width = 10, height = 20)
+draw(heatmap_by_replication(
+  rep_signature$gene,
+  title = paste0(
+    "Genes replicated across Cardo and Shaw (q_rep < ", q_rep_th,
+    ", n = ", nrow(rep_signature), ")"
+  ),
+  show_names = nrow(rep_signature) <= 150
 ))
 dev.off()
-}, "tiered_signature")
+}, "replicated_signature")
 
-# 2) genes of interest (all tiers, including Excluded)
+# 2) genes of interest (any replication status)
 goi <- c(
   "TRIM71", "HMGA2", "IGF2BP1", "IGF2BP2", "IGF2BP3", "MYCN",
-  "CCND1", "ARID3B", "DNMT3A", "DNMT3B", "PAX6", "EMX2", "OTX1", "OTX2", "EML1", "SOX2", "FOXP2"
+  "CCND1", "ARID3B", "DNMT3A", "DNMT3B", "PAX6", "EMX2", "OTX1", "OTX2",
+  "EML1", "SOX2", "FOXP2"
 )
-goi_genes <- valid_degs_wide %>%
+goi_names <- bind_rows(
+  select(replication, gene, gene_name),
+  select(valid_degs_wide, gene, gene_name)
+) %>%
   filter(gene_name %in% goi | str_starts(gene_name, "CACN")) %>%
-  pull(gene)
+  distinct(gene, .keep_all = TRUE)
 
-# genes absent here were not a DEG in any contrast or validation set
+# genes absent here were neither tested in both datasets nor a validation DEG
 message(
-  "Genes of interest not found among DEGs: ",
-  paste(setdiff(goi, valid_degs_wide$gene_name), collapse = ", ")
+  "Genes of interest not found: ",
+  paste(setdiff(goi, goi_names$gene_name), collapse = ", ")
 )
 
 safely_plot({
-pdf(paste0(outdir, "heatmap_genes_of_interest_tiers.pdf"), width = 9, height = 8)
-draw(heatmap_by_tier(
-  goi_genes,
-  title = "Genes of Interest (incl. CACN*) by Tier"
+pdf(paste0(outdir, "heatmap_genes_of_interest_replication.pdf"),
+    width = 10, height = 9)
+draw(heatmap_by_replication(
+  goi_names$gene,
+  title = "Genes of Interest (incl. CACN*) by Replication Status"
 ))
 dev.off()
-}, "goi_tiers")
+}, "goi_replication")
 
 
 ###### ORA OF CONSENSUS SIGNATURES ######
-# run ORA for each signature
-# background = every gene tested in the included contrasts (a signature can
-# only contain expressed, tested genes), not all annotated human genes
+# run ORA for each signature against the genes tested in both datasets (the
+# replication universe); RRA/Freq genes outside it are dropped so all three
+# signatures share one background
+rep_universe <- replication$gene
 ora_all <- gost(
-  sig_list,
+  map(sig_list_ens, ~ intersect(.x, rep_universe)),
   sources = c("GO", "KEGG", "WP"),
   evcodes = TRUE,
-  custom_bg = unique(tested_unfilt$gene),
+  custom_bg = rep_universe,
   domain_scope = "custom_annotated"
 )
 results_df <- ora_all$result
@@ -1010,16 +952,17 @@ results_df <- ora_all$result
 write_csv(results_df, paste0(outdir, "ORA_signatures_results.csv"))
 
 ##### SIGNATURE PERFORMANCE VS VALIDATION SET #####
-# background = every gene tested in the included contrasts (the same universe
-# the RRA ranks), not only significant DEGs, and not the skipped contrasts
-background_g <- unique(na.omit(tested_unfilt$gene_name))
+# background = genes tested in both datasets (the replication universe)
+background_g <- unique(na.omit(replication$gene_name))
 print(paste0("Number of background genes: ", length(background_g)))
 
 # two reference sets, both restricted to the background:
 #  - deg_only: DEGs from the independent Tanaka (mouse) and Wong studies
 #  - pathway_plus_deg: deg_only plus every gene in the six broad pathways
 #    used for heatmap annotation (much larger; pathway membership is not
-#    independent validation, so method rankings should hold under deg_only)
+#    independent validation, so only deg_only is used in figures)
+# Tanaka (hematopoietic progenitors) and Wong fibroblasts are not neural, and
+# Wong induced neurons contribute only ~190 DEGs, so expect few overlaps.
 validation_sets <- list(
   deg_only = intersect(unique(c(
     tanaka_genes$ortholog_name,
@@ -1032,28 +975,49 @@ validation_sets <- list(
   )), background_g)
 )
 print(lengths(validation_sets))
+base_rates <- lengths(validation_sets) / length(background_g)
 
-# kept for the downstream code/figures that use a single reference set
-true_positives <- validation_sets$deg_only
+# precision with a binomial CI
+precision_ci <- function(sig_genes, true_genes) {
+  sig_genes <- unique(sig_genes)
+  tp <- length(intersect(sig_genes, true_genes))
+  bt <- binom.test(tp, length(sig_genes))
+  tibble(
+    n_genes = length(sig_genes), tp = tp,
+    precision = unname(bt$estimate),
+    ci_lb = bt$conf.int[1], ci_ub = bt$conf.int[2]
+  )
+}
 
+# recall and F1 scale with signature size, so compare signatures at matched N
+# (the number of replicated genes): RRA and Freq are cut to their top N
+n_match <- nrow(rep_signature)
 sig_list_sym <- list(
-  Composite = c(composite_signature)$gene_name,
-  RRA = c(rra_results)$gene_name,
-  Meta = c(meta_a)$gene_name,
-  Freq = c(top_freq)$gene_name
-)
+  Replication = rep_signature$gene_name,
+  RRA = head(rra_results$gene_name, n_match),
+  Freq = head(top_freq$gene_name, n_match)
+) %>%
+  map(~ intersect(unique(na.omit(.x)), background_g))
+print(lengths(sig_list_sym))
 
-# calculate scores for each signature against each reference set
 performance_by_set <- map_df(names(validation_sets), function(vs) {
   map_df(names(sig_list_sym), function(name) {
-    calculate_sig_performance(
-      sig_list_sym[[name]], validation_sets[[vs]], background_g
+    bind_cols(
+      calculate_sig_performance(
+        sig_list_sym[[name]], validation_sets[[vs]], background_g
+      ),
+      precision_ci(sig_list_sym[[name]], validation_sets[[vs]]) %>%
+        select(N_genes = n_genes, Precision_ci_lb = ci_lb,
+               Precision_ci_ub = ci_ub)
     ) %>%
-      mutate(Signature = name, Validation_set = vs)
+      mutate(
+        Signature = name, Validation_set = vs,
+        Enrichment_over_base = Precision / base_rates[[vs]]
+      )
   })
 }) %>%
-  select(Validation_set, Signature, everything()) %>%
-  arrange(Validation_set, desc(F1_Score))
+  select(Validation_set, Signature, N_genes, everything()) %>%
+  arrange(Validation_set, desc(Precision))
 
 print(paste0("Performance metrics for signatures vs validation genes: "))
 print(performance_by_set)
@@ -1070,176 +1034,128 @@ write_csv(
   performance_results, paste0(outdir, "signature_performance_metrics.csv")
 )
 
+# direction check against the one neural validation set (Wong induced neurons)
+wong_neu_dir <- rep_signature %>%
+  inner_join(select(wong_neu, gene, wong_logFC = logFC), by = "gene")
+message(
+  "Replicated genes that are Wong iN DEGs: ", nrow(wong_neu_dir),
+  " | same direction: ",
+  sum(sign(wong_neu_dir$fe_logFC) == sign(wong_neu_dir$wong_logFC))
+)
+
 ###### SIGNATURE DIAGNOSTICS ######
-### agreement between RRA rank and meta-analysis evidence ###
-rank_disc <- rra_meta %>%
-  filter(!is.na(meta_pval)) %>%
+### forest plots of per-contrast logFC for key genes ###
+# every contrast's logFC +/- 95% CI; the two contrasts used in the replication
+# test are highlighted and the fixed-effect pooled estimate is the diamond
+forest_genes <- unique(c(
+  head(rep_signature$gene_name, 8),
+  "CACNA1D", "ELAVL4", "GRM3", "STMN3", "PCBP4", "EML1", "SOX2", "MYCN",
+  "SPON1" # sign-discordant example: down in Cardo d15, up in Shaw NPC_HD
+))
+
+forest_rows <- combined_unfilt %>%
+  filter(contrast %in% describe_contrasts, gene_name %in% forest_genes) %>%
+  left_join(contrast_df, by = c("dataset", "contrast")) %>%
+  transmute(
+    gene, gene_name, dataset, contrast, logFC,
+    half_ci = qt(0.975, df_total) * logFC / t,
+    role = if_else(contrast %in% rep_contrasts, "Replication test", "Other contrast")
+  ) %>%
+  bind_rows(
+    replication %>%
+      filter(gene_name %in% forest_genes) %>%
+      transmute(
+        gene, gene_name, dataset = "pooled", contrast = "Fixed effect",
+        logFC = fe_logFC, half_ci = qnorm(0.975) * fe_se,
+        role = "Pooled (d15 + NPC_HD)"
+      )
+  ) %>%
+  left_join(select(replication, gene, q_rep), by = "gene") %>%
   mutate(
-    rra_rank  = rank(Score,     ties.method = "average"),
-    meta_rank = rank(meta_pval, ties.method = "average")
+    panel = paste0(gene_name, "  (q_rep = ", signif(q_rep, 2), ")"),
+    row = factor(
+      paste(dataset, contrast, sep = ": "),
+      levels = rev(c(
+        paste(
+          c(rep("cardo", 3), rep("shaw", 5)), describe_contrasts, sep = ": "
+        ),
+        "pooled: Fixed effect"
+      ))
+    )
   )
 
-rho <- cor.test(rank_disc$rra_rank, rank_disc$meta_rank, method = "spearman")
-print(rho)
-
-# check whether meta-analysis CI width tracks RRA rank
-print(cor.test(rank_disc$rra_rank, rank_disc$ci_width, method = "spearman"))
-
-p_disc <- ggplot(rank_disc, aes(x = rra_rank, y = -log10(meta_pval))) +
-  geom_point(aes(colour = Tier), alpha = 0.6, size = 1.4) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
-  scale_x_continuous(trans = "log10") +
-  labs(
-    x = "RRA rank (log scale, 1 = best)",
-    y = expression(-log[10]~"(meta-analysis p)"),
-    title = "RRA rank vs meta-analysis evidence",
-    subtitle = paste0("Spearman rho = ", signif(rho$estimate, 3))
-  ) +
-  theme_bw()
-
-safely_plot({
-ggsave(paste0(outdir, "rra_vs_meta_discordance.png"), p_disc,
-       width = 18, height = 13, units = "cm", dpi = 300)
-}, "rra_meta_discordance")
-
-### forest plots of per-contrast logFC for key genes ###
-forest_genes <- c("CACNA1D", "ELAVL4", "EDNRB", "PSMG3", "GRM3",
-                  "LIN28A", "TRIM71", "MYCN", "SPON1", "ROBO1", "ISL2", "DRGX")
+p_forest <- ggplot(forest_rows, aes(x = logFC, y = row, colour = role)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_errorbar(aes(xmin = logFC - half_ci, xmax = logFC + half_ci),
+                width = 0.25) +
+  geom_point(aes(shape = role), size = 2.4) +
+  scale_shape_manual(values = c(
+    "Replication test" = 16, "Other contrast" = 16,
+    "Pooled (d15 + NPC_HD)" = 18
+  )) +
+  scale_colour_manual(values = c(
+    "Replication test" = "black", "Other contrast" = "grey60",
+    "Pooled (d15 + NPC_HD)" = "#4DAF4A"
+  )) +
+  facet_wrap(~panel, scales = "free_x", ncol = 4) +
+  labs(x = "log2 fold change (95% CI)", y = NULL, colour = NULL, shape = NULL) +
+  theme_bw() +
+  theme(legend.position = "bottom", strip.text = element_text(face = "bold"))
 
 safely_plot({
-pdf(paste0(outdir, "forest_headline_genes.pdf"), width = 7, height = 5)
-for (g in forest_genes) {
-  d <- consensus_degs %>% filter(gene_name == g)
-  if (nrow(d) < 2) next
-  fit <- fit_meta(d)
-  if (is.null(fit)) next
-  forest(fit, slab = paste(d$dataset, d$contrast, sep = ": "),
-         xlab = "log2 fold change", main = g)
-}
-dev.off()
+ggsave(paste0(outdir, "forest_headline_genes.pdf"), p_forest,
+       width = 16, height = 3 + 2.2 * ceiling(length(forest_genes) / 4))
 }, "forest_headline_genes")
 
-
-### leave-one-dataset-out sensitivity ###
-# rerun RRA with each dataset removed to test whether a signature gene depends
-# on a single dataset
-
-# (per-contrast DEG lists as in the main RRA; N = genes tested in the
-# remaining dataset)
-loo_rra <- function(drop_dataset) {
-  lists <- rank_contrast_lists(filter(deg_lists_df, dataset != drop_dataset))
-  if (length(lists) < 2) return(NULL)
-  n_tested <- tested_unfilt %>%
-    filter(dataset != drop_dataset) %>%
-    pull(gene) %>%
-    n_distinct()
-  aggregateRanks(lists, N = n_tested, exact = TRUE) %>%
-    filter(Name %in% consensus_degs$gene) %>%
-    rename(!!paste0("Score_drop_", drop_dataset) := Score)
-}
-
-loo_results <- reduce(
-  lapply(unique(consensus_degs$dataset), loo_rra),
-  full_join, by = "Name"
-)
-
-loo_compare <- rra_meta_filt %>%
-  select(Name, gene_name, Score, meta_logFC, meta_pval, Tier, n_datasets) %>%
-  left_join(loo_results, by = "Name") %>%
-  mutate(across(starts_with("Score_drop_"), ~ .x < rra_th,
-                .names = "survives_{.col}"))
-
-write_csv(loo_compare, paste0(outdir, "leave_one_dataset_out_comparison.csv"))
-
-loo_compare %>%
-  summarise(across(starts_with("survives_"), ~ sum(.x, na.rm = TRUE))) %>%
-  print()
-
-# genes that survive dropping either dataset
-loo_robust <- loo_compare %>%
-  filter(if_all(starts_with("survives_"), ~ .x %in% TRUE))
-message(
-  "Signature genes robust to dropping either dataset: ",
-  nrow(loo_robust), " of ", nrow(loo_compare)
-)
-loo_robust %>% count(Tier) %>% print()
-
-
-### performance of signature tiers vs validation genes ###
-
-tiered_sig_list <- list(
-  Current_RRA_meta = rra_meta_filt$gene_name,
-  Tier1            = tier1$gene_name,
-  Tier1_plus_2     = rra_meta %>%
-    filter(Tier %in% c("Tier1_high_confidence", "Tier2_supported")) %>%
-    pull(gene_name),
-  RRA_only         = rra_results$gene_name,
-  Meta_only        = meta_a$gene_name
-)
-
-tier_performance <- map_df(names(validation_sets), function(vs) {
-  map_df(names(tiered_sig_list), function(nm) {
-    calculate_sig_performance(
-      tiered_sig_list[[nm]], validation_sets[[vs]], background_g
-    ) %>%
-      mutate(
-        Signature = nm, Validation_set = vs,
-        N_genes = length(unique(tiered_sig_list[[nm]]))
-      )
-  })
-}) %>%
-  select(Validation_set, Signature, N_genes, everything()) %>%
-  arrange(Validation_set, desc(F1_Score))
-
-print(tier_performance)
-write_csv(tier_performance, paste0(outdir, "tier_performance_metrics.csv"))
-
-# recall and F1 scale with signature size, so also compare precision (with a
-# binomial CI) and enrichment over the background rate, overall and at matched N
-precision_ci <- function(sig_genes, true_genes) {
-  sig_genes <- unique(sig_genes)
-  tp <- length(intersect(sig_genes, true_genes))
-  bt <- binom.test(tp, length(sig_genes))
-  tibble(
-    n_genes = length(sig_genes), tp = tp,
-    precision = unname(bt$estimate),
-    ci_lb = bt$conf.int[1], ci_ub = bt$conf.int[2]
-  )
-}
-
-# validation sets are already restricted to the background
-base_rates <- lengths(validation_sets) / length(background_g)
-message("Base rate of validation genes in background:")
-print(round(base_rates, 4))
-
-top_n_by <- function(df, order_col, n = 100) {
-  df %>%
-    arrange(.data[[order_col]]) %>%
-    slice_head(n = n) %>%
-    pull(gene_name)
-}
-
-precision_sig_list <- c(
-  tiered_sig_list,
-  list(
-    RRA_top100   = top_n_by(rra_meta, "Score", 100),
-    MetaP_top100 = top_n_by(filter(rra_meta, !is.na(meta_pval)), "meta_pval", 100)
+### module-level tests ###
+# For curated gene modules, how consistently does each contrast move the whole
+# module in the expected direction? The Wilcoxon test (module t vs all other
+# genes' t) ignores inter-gene correlation, so its p-value is optimistic;
+# read it as descriptive.
+modules <- list(
+  G2M_proliferation = c(
+    "MKI67", "FOXM1", "CCNB1", "PLK1", "BIRC5", "AURKB", "FAM83D", "TOP2A",
+    "CDK1", "CCNA2", "BUB1", "CENPF", "KIF11", "NUSAP1", "UBE2C", "CDC20",
+    "PRC1", "TPX2", "AURKA", "CENPE", "CCNB2", "KIF20A", "HMMR", "DLGAP5",
+    "CDKN3"
+  ),
+  let7_targets = c(
+    "LIN28A", "LIN28B", "TRIM71", "HMGA2", "IGF2BP1", "IGF2BP2", "IGF2BP3",
+    "MYCN", "ARID3B", "CCND1", "NRAS", "KRAS", "DICER1", "E2F5"
+  ),
+  Ltype_Ca_channel = c(
+    "CACNA1C", "CACNA1D", "CACNA1F", "CACNA1S", "CACNB1", "CACNB2", "CACNB3",
+    "CACNB4", "CACNA2D1", "CACNA2D2", "CACNA2D3"
   )
 )
+# direction each module is expected to move under the hypotheses discussed:
+# cell-cycle exit (down), let-7 derepression (targets down), calcium (up)
+module_expected <- c(
+  G2M_proliferation = -1, let7_targets = -1, Ltype_Ca_channel = 1
+)
 
-precision_results <- map_df(names(validation_sets), function(vs) {
-  map_df(names(precision_sig_list), function(nm) {
-    precision_ci(precision_sig_list[[nm]], validation_sets[[vs]]) %>%
-      mutate(Signature = nm, Validation_set = vs)
-  })
+module_tests <- map_df(names(modules), function(m) {
+  combined_unfilt %>%
+    filter(contrast %in% describe_contrasts) %>%
+    group_by(dataset, contrast) %>%
+    summarise(
+      module = m,
+      n_genes = sum(gene_name %in% modules[[m]]),
+      mean_t = mean(t[gene_name %in% modules[[m]]]),
+      frac_expected_dir = mean(
+        sign(t[gene_name %in% modules[[m]]]) == module_expected[[m]]
+      ),
+      wilcox_p = wilcox.test(
+        t[gene_name %in% modules[[m]]], t[!gene_name %in% modules[[m]]]
+      )$p.value,
+      .groups = "drop"
+    )
 }) %>%
-  mutate(enrichment_over_base = precision / base_rates[Validation_set]) %>%
-  select(Validation_set, Signature, everything()) %>%
-  arrange(Validation_set, desc(precision))
+  mutate(contrast = factor(contrast, levels = describe_contrasts)) %>%
+  arrange(module, contrast)
 
-print(precision_results)
-write_csv(precision_results, paste0(outdir, "signature_precision_metrics.csv"))
-
+print(module_tests, n = Inf)
+write_csv(module_tests, paste0(outdir, "module_tests.csv"))
 
 ### DEG presence (1) / absence (0) per contrast for consensus genes ###
 presence_mat <- consensus_degs %>%

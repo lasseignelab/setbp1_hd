@@ -1,7 +1,6 @@
 suppressPackageStartupMessages({
   library(argparse)
   library(tidyverse)
-  library(recount3)
   library(signatureSearch)
   library(ExperimentHub)
   library(rhdf5)
@@ -62,9 +61,10 @@ message("Loading in lincs2 annotation EH db...")
 
 ###### READ IN DATA ######
 
-# RRA signature (entrez holds every mapped Entrez ID, ";"-separated)
-rra_degs <- read_csv(
-  paste0(querypath, "rankaggregate_consensus_signature.csv"),
+# replication test results for every gene tested in both datasets (from
+# 10_consensus_signature.R); entrez holds every mapped Entrez ID, ";"-separated
+rep_genes <- read_csv(
+  paste0(querypath, "replication_all_genes.csv"),
   col_types = cols(entrez = col_character())
 )
 # SETBP1 regulatory targets
@@ -82,28 +82,41 @@ setbp1_targets_top <- read_csv(paste0(
 # genes available in LINCS DB
 db_genes <- h5read(lincs2, "rownames", drop = TRUE)
 
-# one Entrez ID per signature gene: the one present in the LINCS DB (the
-# lowest-numbered if several are), so a gene is not dropped just because its
-# first-listed ID is a newer LOC placeholder that LINCS does not have
-rra_degs_lincs <- rra_degs %>%
+# one Entrez ID per gene: the one present in the LINCS DB (the lowest-numbered
+# if several are), so a gene is not dropped just because its first-listed ID is
+# a newer LOC placeholder that LINCS does not have. Only genes that change in
+# the same direction in both datasets (shared_direction) can be queried.
+rep_lincs <- rep_genes %>%
+  filter(!is.na(shared_direction)) %>%
   separate_longer_delim(entrez, delim = ";") %>%
   filter(entrez %in% db_genes) %>%
   distinct(gene, .keep_all = TRUE)
 message(
-  "Signature genes with an Entrez ID in LINCS: ",
-  n_distinct(rra_degs_lincs$gene), " of ", n_distinct(rra_degs$gene)
+  "Same-direction genes with an Entrez ID in LINCS: ",
+  n_distinct(rep_lincs$gene), " of ",
+  sum(!is.na(rep_genes$shared_direction))
 )
 
-# up vs down DEGs in signature
-degs_up <- rra_degs_lincs %>%
-  filter(meta_logFC > 0.1) %>%
-  slice_min(Score, n = 100, with_ties = FALSE)
-cat("Up genes summary... ", summary(degs_up), "\n", sep = " ")
+# query = the 100 strongest replicated genes per direction, ranked by the
+# replication p (ties broken on the pooled z); every query gene changes in the
+# same direction in Cardo and Shaw
+n_query <- 100
+top_by_replication <- function(direction) {
+  rep_lincs %>%
+    filter(shared_direction == direction) %>%
+    arrange(p_rep, desc(abs(z_fe))) %>%
+    slice_head(n = n_query)
+}
+degs_up <- top_by_replication("Up")
+degs_down <- top_by_replication("Down")
 
-degs_down <- rra_degs_lincs %>%
-  filter(meta_logFC < -0.1) %>%
-  slice_min(Score, n = 100, with_ties = FALSE)
-cat("Down genes summary... ", summary(degs_down), "\n", sep = " ")
+for (q in list(Up = degs_up, Down = degs_down)) {
+  message(
+    unique(q$shared_direction), " query: ", nrow(q), " genes | ",
+    sum(q$replicated), " replicated (q_rep < 0.1) | max q_rep = ",
+    signif(max(q$q_rep), 3), " | max p_rep = ", signif(max(q$p_rep), 3)
+  )
+}
 
 ###### SIGNATURE REVERSION ######
 
