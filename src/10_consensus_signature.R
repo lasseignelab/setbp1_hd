@@ -312,6 +312,14 @@ print(paste0("Finding robust rank aggregate (RRA) DEGs..."))
 deg_lists_df <- combined_degs %>%
   filter(!contrast %in% contrasts_skip)
 
+min_list_n <- 50
+small <- deg_lists_df %>% count(contrast) %>% filter(n < min_list_n)
+if (nrow(small)) {
+  message("RRA: dropping short DEG lists -- ",
+          paste(small$contrast, small$n, sep = ": ", collapse = ", "))
+  deg_lists_df <- deg_lists_df %>% filter(!contrast %in% small$contrast)
+}
+
 universe_n <- n_distinct(tested_unfilt$gene)
 
 rank_contrast_lists <- function(df) {
@@ -523,6 +531,18 @@ write_csv(rra_meta,      paste0(outdir, "RRA_meta_DEGs.csv"))
 write_csv(rra_meta_filt, paste0(outdir, "RRA_meta_consensus_signature.csv"))
 write_csv(tier1,         paste0(outdir, "RRA_meta_tier1_signature.csv"))
 
+# evidence-ranked table for biological claims. Separate from signature_call,
+# which selects for RRA rank consistency and admits genes that are not
+# significant in the meta-analysis.
+evidence_set <- rra_meta %>%
+  filter(n_datasets >= 2, sign_consistent, meta_padj < meta_p_th) %>%
+  arrange(desc(abs(meta_logFC)))
+write_csv(evidence_set, paste0(outdir, "evidence_ranked_genes.csv"))
+
+message("Evidence-ranked set: ", nrow(evidence_set), " genes | also in signature_call: ",
+        sum(evidence_set$signature_call != "Not in signature"))
+message("Signature genes NOT significant in the meta-analysis: ",
+        sum(rra_meta_filt$meta_direction == "Not significant"), " of ", nrow(rra_meta_filt))
 
 ###### VALIDATION ######
 ## compare overlap between options for finding signature ##
@@ -1014,7 +1034,7 @@ validation_sets <- list(
 print(lengths(validation_sets))
 
 # kept for the downstream code/figures that use a single reference set
-true_positives <- validation_sets$pathway_plus_deg
+true_positives <- validation_sets$deg_only
 
 sig_list_sym <- list(
   Composite = c(composite_signature)$gene_name,
@@ -1042,9 +1062,9 @@ write_csv(
   performance_by_set,
   paste0(outdir, "signature_performance_by_validation_set.csv")
 )
-# pathway_plus_deg set only, in the format figure_3.R reads
+# deg_only set only, in the format figure_3.R reads
 performance_results <- performance_by_set %>%
-  filter(Validation_set == "pathway_plus_deg") %>%
+  filter(Validation_set == "deg_only") %>%
   select(-Validation_set)
 write_csv(
   performance_results, paste0(outdir, "signature_performance_metrics.csv")
@@ -1083,7 +1103,8 @@ ggsave(paste0(outdir, "rra_vs_meta_discordance.png"), p_disc,
 }, "rra_meta_discordance")
 
 ### forest plots of per-contrast logFC for key genes ###
-forest_genes <- c("LIN28A", "SPON1", "ROBO1", "PSMG3", "ISL2", "DRGX", "CACNB2")
+forest_genes <- c("CACNA1D", "ELAVL4", "EDNRB", "PSMG3", "GRM3",
+                  "LIN28A", "TRIM71", "MYCN", "SPON1", "ROBO1", "ISL2", "DRGX")
 
 safely_plot({
 pdf(paste0(outdir, "forest_headline_genes.pdf"), width = 7, height = 5)
