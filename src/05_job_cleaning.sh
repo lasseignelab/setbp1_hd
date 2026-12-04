@@ -16,6 +16,12 @@ dataset=${dataset_names[$SLURM_ARRAY_TASK_ID]}
 counts="${CAP_DATA_PATH}/${dataset}/star_salmon/salmon.merged.gene_counts.SummarizedExperiment.rds"
 metadata="${CAP_PROJECT_PATH}/doc/${dataset}_metadata.csv"
 
+# Cardo deposited each library as 2 runs: sum them into one sample per library
+tech_reps=()
+if [ "${dataset}" == "cardo" ]; then
+  tech_reps=(-t "${CAP_PROJECT_PATH}/doc/cardo_geo_sample_titles.csv")
+fi
+
 #### RUN EDA SCRIPT ####
 singularity exec --cleanenv \
                  --containall \
@@ -26,4 +32,5 @@ singularity exec --cleanenv \
                  -c "${counts}" \
                  -m "${metadata}" \
                  -n "${dataset}" \
+                 "${tech_reps[@]}" \
                  -o "${CAP_DATA_PATH}/processed/"

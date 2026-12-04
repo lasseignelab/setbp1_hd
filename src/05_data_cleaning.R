@@ -33,6 +33,12 @@ parser$add_argument("-o", "--output_dir",
   metavar = "PATH",
   help = "Path to the directory to create and write EDA results"
 )
+parser$add_argument("-t", "--tech_reps",
+  type = "character",
+  metavar = "PATH",
+  default = NULL,
+  help = "Optional CSV (GSM, title) mapping runs to libraries; runs from the same library are summed" # nolint
+)
 # get command line options, if help option encountered print help and exit
 args <- parser$parse_args()
 
@@ -141,6 +147,57 @@ if (name == "tanaka") {
     )
 
   print(meta_filt)
+}
+
+##### Collapse technical replicates #####
+# Cardo et al. deposited every (18 total) library twice (36 runs)
+# under separate GSMs (GEO titles s1_H7DIV15A and s19_H7DIV15A = same library)
+# Sum each library's counts and average its TPM to give 1 sample/library
+if (!is.null(args$tech_reps)) {
+  titles <- read_csv(args$tech_reps, show_col_types = FALSE)
+  meta_filt <- as.data.frame(meta_filt)[colnames(rse), ]
+  meta_filt$library <- sub(
+    "^s\\d+_", "", titles$title[match(meta_filt$Sample.Name, titles$GSM)]
+  )
+  if (anyNA(meta_filt$library)) stop("Runs without a GEO title in --tech_reps")
+  lib_check <- meta_filt %>%
+    group_by(library) %>%
+    summarise(n_runs = n(), n_groups = n_distinct(sample), .groups = "drop")
+  if (any(lib_check$n_runs != 2) || any(lib_check$n_groups != 1)) {
+    print(lib_check)
+    stop("Every library must have exactly 2 runs from the same group")
+  }
+
+  lib <- meta_filt$library
+  first_run <- rownames(meta_filt)[!duplicated(lib)]
+  runs_per_lib <- tapply(rownames(meta_filt), lib, paste, collapse = ";")
+  n_per_lib <- as.vector(table(lib)[unique(lib)])
+
+  rse_lib <- rse[, first_run]
+  for (a in SummarizedExperiment::assayNames(rse)) {
+    m <- t(rowsum(
+      t(as.matrix(SummarizedExperiment::assay(rse, a))), lib,
+      reorder = FALSE
+    ))
+    # counts add up across sequencing runs; abundances (TPM) are averaged
+    if (!grepl("counts", a)) m <- sweep(m, 2, n_per_lib, "/")
+    colnames(m) <- first_run
+    SummarizedExperiment::assay(rse_lib, a) <- as.data.frame(m)
+  }
+  rse <- rse_lib
+
+  meta_filt <- meta_filt[first_run, ] %>%
+    mutate(runs = runs_per_lib[library]) %>%
+    rownames_to_column() %>%
+    group_by(sample) %>%
+    mutate(rep = seq_along(sample)) %>%
+    ungroup() %>%
+    column_to_rownames()
+  cat(
+    "Collapsed", length(lib), "runs into", length(first_run),
+    "libraries (one sample per library)\n"
+  )
+  print(table(meta_filt$sample))
 }
 
 # save filtered/refined metadata

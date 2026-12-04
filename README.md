@@ -21,6 +21,10 @@ This codebase was built using the [CAPTURE](https://github.com/lasseignelab/capt
   - permutation_analysis/02_spatiotemporal_perm.R
   - permutation_analysis/03_postnatal_development.R
   - permutation_analysis/04_prioritize_targets.R
+  - time_course_heterogeneity.R
+  - setbp1_locus_genotype.R
+- **Docker: quay.io/biocontainers/samtools:1.21--h50ea8bc_0 and quay.io/biocontainers/bcftools:1.20--h8b25389_0**
+  - setbp1_locus_genotype.sh
 - **Docker: lizzyr/sigsearch:1.0.0**
   - 11_signature_reversion.R
   - 12_drugtarget_degs.R
@@ -49,7 +53,7 @@ src/
 ├── 03_fastq_samplesheet_job.sh     # Generates sample sheets mapping the downloaded FASTQ files.
 ├── 04_human_preprocess.sh          # Preprocesses raw human reads (QC, alignment, quantification).
 ├── 04_mouse_preprocess.sh          # Preprocesses raw mouse reads (QC, alignment, quantification).
-├── 05_data_cleaning.R              # Cleans and formats raw count matrices for downstream analysis.
+├── 05_data_cleaning.R              # Cleans and formats raw count matrices for downstream analysis; sums Cardo's duplicate-deposited runs into one sample per library (doc/cardo_geo_sample_titles.csv).
 ├── 05_job_cleaning.sh
 ├── 06_dataset_eda.R                # Performs Exploratory Data Analysis (EDA) on individual datasets.
 ├── 06_job_eda.sh
@@ -69,6 +73,10 @@ src/
 ├── 13_job_drug_safety.sh
 ├── figures/                        # Scripts for generating final publication figures.
 ├── functions.R                     # Custom reusable R functions used throughout the pipeline.
+├── setbp1_locus_genotype.sh        # Genotypes every Cardo run at the SETBP1 locus from the STAR BAMs (CRISPR edit / exon dropout) to check the d21 WT/KO labels; run any time after 04.
+├── setbp1_locus_genotype.R         # Summarises the locus pileup: KO/WT marker alleles at d15 + d34 and each d21 library's genotype.
+├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw), Cardo d21 label audit, BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
+├── time_course_job.sh
 └── permutation_analysis/
     ├── 01_fetch_temporal_exp.sh      # Fetches BrainSpan and GTEx temporal gene expression data.
     ├── 02_job_permutation.sh
