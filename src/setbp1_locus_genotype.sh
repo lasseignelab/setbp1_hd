@@ -8,19 +8,20 @@
 
 # Genotype every Cardo run at the SETBP1 locus from the nf-core STAR BAMs.
 #
-# Why: the expression-level label audit (time_course_heterogeneity.R, section B)
-# says the d21 WT and KO labels look swapped, but SETBP1 mRNA does not track
-# genotype, so only reads at the locus can settle it. The SETBP1-KO line
-# carries a CRISPR edit: KO runs should show the edit (an indel/variant with a
-# non-zero allele fraction, or an exon with no coverage), WT runs should not.
-# If the d21 "WT" runs carry the edit and the d21 "KO" runs do not, the swap is
-# confirmed.
+# Why: SETBP1 mRNA does not track genotype, so only reads at the locus show
+# which libraries come from the SETBP1-KO clone. The KO line (Cardo et al.
+# 2023) carries a 5-bp CAGCG deletion in exon 4 on one allele (the other
+# allele's PGK-puro cassette is not spanned by short reads). The summary finds
+# alleles that split the libraries into carriers and non-carriers without
+# using any labels, calls each library KO/WT, and checks the GEO labels and
+# doc/cardo_label_correction.csv against it. This is the genotype evidence for
+# the Cardo label correction applied in 05.
 #
 # Outputs (results/time_course/setbp1_locus/):
 #   setbp1_locus.vcf.gz          joint calls over the SETBP1 gene, all runs
 #   setbp1_locus_variants.tsv    per site x library: AD, depth, alt allele fraction
 #   setbp1_exon_depth.tsv        per exon x library: depth per million mapped reads
-#   setbp1_locus_calls.tsv       per library: genotype implied by the locus vs label
+#   setbp1_locus_calls.tsv       per library: locus genotype vs GEO / corrected labels
 #   (summary and verdict printed to the job log)
 
 set -eo pipefail
@@ -31,6 +32,7 @@ fasta="${CAP_DATA_PATH}/GRCh38.primary_assembly.genome.fa"
 gtf="${CAP_DATA_PATH}/gencode.v47.primary_assembly.annotation.gtf"
 metadata="${CAP_PROJECT_PATH}/doc/cardo_metadata.csv"
 titles="${CAP_PROJECT_PATH}/doc/cardo_geo_sample_titles.csv"
+label_correction="${CAP_PROJECT_PATH}/doc/cardo_label_correction.csv"
 out_dir="${CAP_RESULTS_PATH}/time_course/setbp1_locus"
 mkdir -p "${out_dir}"
 
@@ -113,7 +115,7 @@ for bam in "${bams[@]}"; do
   printf "%s\t%s\n" "${run}" "${mapped}" >> "${out_dir}/mapped_reads.tsv"
 done
 
-#### SUMMARISE: KO allele per library, d21 verdict ####
+#### SUMMARISE: clone markers, locus genotype per library vs labels ####
 singularity exec --cleanenv \
   --containall \
   "${binds[@]}" \
@@ -121,4 +123,5 @@ singularity exec --cleanenv \
   Rscript --vanilla "${CAP_PROJECT_PATH}"/src/setbp1_locus_genotype.R \
   -d "${out_dir}"/ \
   -m "${metadata}" \
-  -t "${titles}"
+  -t "${titles}" \
+  -l "${label_correction}"

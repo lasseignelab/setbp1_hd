@@ -34,6 +34,7 @@ This codebase was built using the [CAPTURE](https://github.com/lasseignelab/capt
 ## Data
 - **Signature reversion drug repurposing analyses:**
   - GSE180185: **Cardo et al.** [Impaired neurogenesis and neural progenitor fate choice in a human stem cell model of SETBP1 disorder](https://pmc.ncbi.nlm.nih.gov/articles/PMC9940404/)
+    - Each library is deposited as 2 runs (summed in 05). The GEO genotype/day labels list the 18 libraries day-major, but the data are genotype-major: the KO line's SETBP1 CAGCG deletion is carried only by s10–s18, and maturation markers order each genotype block d15 < d21 < d34. 05 applies doc/cardo_label_correction.csv.
   - GSE262710: **Shaw et al.** [Identifying SETBP1 haploinsufficiency molecular pathways to improve patient diagnosis using induced pluripotent stem cells and neural disease modelling](https://pmc.ncbi.nlm.nih.gov/articles/PMC11443744/)
   - PRJNA898600 (Lin−c-Kit+ cells) & PRJNA974068 (Lin−c-Kit+ Sca-1+ cells): **Tanaka et al.** [SETBP1 is dispensable for normal and malignant hematopoiesis](https://www.nature.com/articles/s41375-023-01970-5)
   - GSE301238 (fibroblasts) & GSE301239 (induced neurons): **Wong et al.** [SETBP1 variants outside the degron disrupt DNA-binding, transcription and neuronal differentiation capacity to cause a heterogeneous neurodevelopmental disorder](https://www.nature.com/articles/s41467-025-64074-x)
@@ -53,7 +54,7 @@ src/
 ├── 03_fastq_samplesheet_job.sh     # Generates sample sheets mapping the downloaded FASTQ files.
 ├── 04_human_preprocess.sh          # Preprocesses raw human reads (QC, alignment, quantification).
 ├── 04_mouse_preprocess.sh          # Preprocesses raw mouse reads (QC, alignment, quantification).
-├── 05_data_cleaning.R              # Cleans and formats raw count matrices for downstream analysis; sums Cardo's duplicate-deposited runs into one sample per library (doc/cardo_geo_sample_titles.csv).
+├── 05_data_cleaning.R              # Cleans and formats raw count matrices for downstream analysis; sums Cardo's duplicate-deposited runs into one sample per library (doc/cardo_geo_sample_titles.csv) and corrects Cardo's GEO genotype/day labels (doc/cardo_label_correction.csv; deposited values kept as geo_* columns).
 ├── 05_job_cleaning.sh
 ├── 06_dataset_eda.R                # Performs Exploratory Data Analysis (EDA) on individual datasets.
 ├── 06_job_eda.sh
@@ -73,9 +74,9 @@ src/
 ├── 13_job_drug_safety.sh
 ├── figures/                        # Scripts for generating final publication figures.
 ├── functions.R                     # Custom reusable R functions used throughout the pipeline.
-├── setbp1_locus_genotype.sh        # Genotypes every Cardo run at the SETBP1 locus from the STAR BAMs (CRISPR edit / exon dropout) to check the d21 WT/KO labels; run any time after 04.
-├── setbp1_locus_genotype.R         # Summarises the locus pileup: KO/WT marker alleles at d15 + d34 and each d21 library's genotype.
-├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw), Cardo d21 label audit, BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
+├── setbp1_locus_genotype.sh        # Genotypes every Cardo run at the SETBP1 locus from the STAR BAMs (the KO line's CAGCG deletion in exon 4); genotype evidence for the Cardo label correction. Run any time after 04.
+├── setbp1_locus_genotype.R         # Summarises the locus pileup without using labels: clone-marker alleles, each library's genotype, and agreement with the GEO and corrected labels.
+├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw), Cardo label audit (labels in use vs GEO-deposited and single swaps), BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
 ├── time_course_job.sh
 └── permutation_analysis/
     ├── 01_fetch_temporal_exp.sh      # Fetches BrainSpan and GTEx temporal gene expression data.
