@@ -62,15 +62,15 @@ safely_plot <- function(expr, label) {
   })
 }
 
-# helper function to cluster a logFC matrix that uses NA for "not a DEG in this
-# contrast". Distances are computed with NA treated as 0 (as before), while the
-# heatmap itself shows NA in grey so absence is distinguishable from logFC = 0.
+# helper function to cluster a logFC matrix, NA = DEG not in contrast, and
+# distances computed with NA treated as 0 but colored grey to distinguish
+# from logFC = 0
 cluster_na_matrix <- function(m) {
   m0 <- m
   m0[is.na(m0)] <- 0
   list(
-    rows = if (nrow(m0) > 1) hclust(dist(m0)) else FALSE,
-    cols = if (ncol(m0) > 1) hclust(dist(t(m0))) else FALSE
+    rows = if (nrow(m0) > 1 && ncol(m0) > 0) hclust(dist(m0)) else FALSE,
+    cols = if (ncol(m0) > 1 && nrow(m0) > 0) hclust(dist(t(m0))) else FALSE
   )
 }
 
@@ -142,10 +142,10 @@ unique(cardo_degs$contrast)
 unique(shaw_degs$contrast)
 
 # exclude redundant/biased contrasts
-# KOvsWT_21 (Cardo day 21): logFC is anti-correlated with Cardo day 15 and
-#   disagrees in direction with Shaw for most shared DEGs (see sig_diagnostic.R)
+# KOvsWT_NPC / KOvsWT_all: Cardo composites of the per-day contrasts
+# NPC_HD: Shaw composite of the per-line contrasts; PATH_vs_PATH: not HD vs WT
 contrasts_skip <- c(
-  "KOvsWT_21", "KOvsWT_NPC", "KOvsWT_all", "NPC_HD", "PATH_vs_PATH"
+  "KOvsWT_NPC", "KOvsWT_all", "NPC_HD", "PATH_vs_PATH"
 )
 
 # combine human data sets and filter
@@ -203,19 +203,6 @@ length(unique(consensus_long$gene))
 ###### PRIORTIZE DEGS TO MAKE SIGNATURE ######
 ### primary) replication across datasets ###
 print(paste0("Testing replication of each gene across datasets..."))
-# The two datasets are the independent units of replication, so each gets ONE
-# estimate per gene, taken at the neural progenitor stage:
-#   Cardo KOvsWT_15 -- day-15 progenitors. The Cardo KO effect is strongly
-#     stage-dependent (genome-wide logFC rho: day 15 vs day 21 = -0.53, day 15
-#     vs day 34 = -0.06), and day 15 is the stage that matches Shaw's NPCs.
-#     Day 34 is used below to flag a stage-robust core.
-#   Shaw NPC_HD -- limma's pooled contrast of the three HD lines vs the single
-#     WT line at the NPC stage. VUSvsWT, PATH2vsWT and PATH3vsWT all share that
-#     WT line, so treating them as separate studies would count Shaw 3 times.
-# Pooling all six contrasts in one random-effects meta-analysis was tried and
-# not kept: they do not estimate a common effect (median I^2 ~ 93%), so the
-# pooled estimate mostly reflected between-contrast variance.
-#
 # Test, on every gene tested in both datasets (so it does not depend on DEG
 # calls): p_rep = max(P_cardo, P_shaw) if the two logFC signs agree, else 1.
 # This is the 2-of-2 partial conjunction test (Benjamini & Heller 2008): it is
@@ -788,8 +775,16 @@ heatmap_by_method <- function(full_deg_df, genes, gene_data, title) {
   hm
 }
 
-# plot heatmap for each method
+# plot heatmap for each method (a signature with no genes, e.g. no replicated
+# genes, gets no heatmap)
 hm_list <- lapply(seq_along(sig_list_ens), function(sig) {
+  if (!any(valid_degs_wide$gene %in% sig_list_ens[[sig]])) {
+    message(
+      "No genes in the ", names(sig_list_ens)[[sig]],
+      " signature -- skipping its heatmap"
+    )
+    return(NULL)
+  }
   heatmap_by_method(
     full_deg_df = valid_degs_wide,
     genes = sig_list_ens[[sig]],
@@ -797,6 +792,7 @@ hm_list <- lapply(seq_along(sig_list_ens), function(sig) {
     title = names(sig_list_ens)[[sig]]
   )
 })
+hm_list <- Filter(Negate(is.null), hm_list)
 
 # save all plots to one PDF
 safely_plot({
@@ -892,18 +888,25 @@ heatmap_by_replication <- function(genes, title, show_names = TRUE) {
 }
 
 # 1) replicated genes
-safely_plot({
-pdf(paste0(outdir, "heatmap_replicated_signature.pdf"), width = 10, height = 20)
-draw(heatmap_by_replication(
-  rep_signature$gene,
-  title = paste0(
-    "Genes replicated across Cardo and Shaw (q_rep < ", q_rep_th,
-    ", n = ", nrow(rep_signature), ")"
-  ),
-  show_names = nrow(rep_signature) <= 150
-))
-dev.off()
-}, "replicated_signature")
+rep_heatmap_file <- paste0(outdir, "heatmap_replicated_signature.pdf")
+if (nrow(rep_signature) > 0) {
+  safely_plot({
+  pdf(rep_heatmap_file, width = 10, height = 20)
+  draw(heatmap_by_replication(
+    rep_signature$gene,
+    title = paste0(
+      "Genes replicated across Cardo and Shaw (q_rep < ", q_rep_th,
+      ", n = ", nrow(rep_signature), ")"
+    ),
+    show_names = nrow(rep_signature) <= 150
+  ))
+  dev.off()
+  }, "replicated_signature")
+} else {
+  # drop a previous run's heatmap so it is not mistaken for this run's
+  if (file.exists(rep_heatmap_file)) file.remove(rep_heatmap_file)
+  message("No replicated genes -- no replicated-signature heatmap")
+}
 
 # 2) genes of interest (any replication status)
 goi <- c(
@@ -940,14 +943,20 @@ dev.off()
 # replication universe); RRA/Freq genes outside it are dropped so all three
 # signatures share one background
 rep_universe <- replication$gene
-ora_all <- gost(
-  map(sig_list_ens, ~ intersect(.x, rep_universe)),
-  sources = c("GO", "KEGG", "WP"),
-  evcodes = TRUE,
-  custom_bg = rep_universe,
-  domain_scope = "custom_annotated"
-)
-results_df <- ora_all$result
+# empty signatures (e.g. no replicated genes) are left out of the query
+ora_queries <- map(sig_list_ens, ~ intersect(.x, rep_universe)) %>%
+  keep(~ length(.x) > 0)
+ora_all <- if (length(ora_queries) > 0) {
+  gost(
+    ora_queries,
+    sources = c("GO", "KEGG", "WP"),
+    evcodes = TRUE,
+    custom_bg = rep_universe,
+    domain_scope = "custom_annotated"
+  )
+}
+# gost returns NULL when nothing is enriched
+results_df <- if (is.null(ora_all)) tibble() else ora_all$result
 
 write_csv(results_df, paste0(outdir, "ORA_signatures_results.csv"))
 
@@ -990,14 +999,24 @@ precision_ci <- function(sig_genes, true_genes) {
 }
 
 # recall and F1 scale with signature size, so compare signatures at matched N
-# (the number of replicated genes): RRA and Freq are cut to their top N
+# (the number of replicated genes): RRA and Freq are cut to their top N. With
+# no replicated genes there is nothing to match, so RRA and Freq are compared
+# at their full size and the empty Replication signature is left out.
 n_match <- nrow(rep_signature)
+if (n_match == 0) {
+  n_match <- numsig
+  message(
+    "No replicated genes: comparing RRA and Freq at their full size (",
+    numsig, " genes)"
+  )
+}
 sig_list_sym <- list(
   Replication = rep_signature$gene_name,
   RRA = head(rra_results$gene_name, n_match),
   Freq = head(top_freq$gene_name, n_match)
 ) %>%
-  map(~ intersect(unique(na.omit(.x)), background_g))
+  map(~ intersect(unique(na.omit(.x)), background_g)) %>%
+  keep(~ length(.x) > 0)
 print(lengths(sig_list_sym))
 
 performance_by_set <- map_df(names(validation_sets), function(vs) {
