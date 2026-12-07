@@ -16,8 +16,6 @@
 # If the d21 "WT" runs carry the edit and the d21 "KO" runs do not, the swap is
 # confirmed.
 #
-# Independent of every other step: can run any time after 04 (nf-core).
-#
 # Outputs (results/time_course/setbp1_locus/):
 #   setbp1_locus.vcf.gz          joint calls over the SETBP1 gene, all runs
 #   setbp1_locus_variants.tsv    per site x library: AD, depth, alt allele fraction
@@ -42,7 +40,7 @@ mkdir -p "${out_dir}"
 samtools_img="docker://quay.io/biocontainers/samtools:1.21--h50ea8bc_0"
 bcftools_img="docker://quay.io/biocontainers/bcftools:1.20--h8b25389_0"
 cap_container -c singularity "lizzyr/lw_dea:0.3.1"
-binds=(-B "${CAP_PROJECT_PATH}" -B "${LASSEIGNE_LAB_PATH}")
+binds=(-B "${CAP_PROJECT_PATH}")
 samtools() { singularity exec --cleanenv "${binds[@]}" "${samtools_img}" samtools "$@"; }
 bcftools() { singularity exec --cleanenv "${binds[@]}" "${bcftools_img}" bcftools "$@"; }
 
