@@ -1,37 +1,37 @@
-GSM,title,geo_genotype,geo_differentiation_days,genotype,differentiation_days,cell_type,source_name,setbp1_cagcg_del_reads
-GSM5454902,s1_H7DIV15A,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/3
-GSM5454903,s2_H7DIV15B,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/7
-GSM5454904,s3_H7DIV15C,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/12
-GSM5454905,s4_KODIV15A,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/10
-GSM5454906,s5_KODIV15B,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/8
-GSM5454907,s6_KODIV15C,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/10
-GSM5454908,s7_H7DIV21A,WT,21,WT,34,hESC-derived neurons,neurons,0/32
-GSM5454909,s8_H7DIV21B,WT,21,WT,34,hESC-derived neurons,neurons,0/24
-GSM5454910,s9_H7DIV21C,WT,21,WT,34,hESC-derived neurons,neurons,0/39
-GSM5454911,s10_KODIV21A,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,4/4
-GSM5454912,s11_KODIV21B,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,1/3
-GSM5454913,s12_KODIV21C,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,1/2
-GSM5454914,s13_H7DIV34A,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,5/9
-GSM5454915,s14_H7DIV34B,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2/3
-GSM5454916,s15_H7DIV34C,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,7/11
-GSM5454917,s16_KODIV34A,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,2/3
-GSM5454918,s17_KODIV34B,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,6/8
-GSM5454919,s18_KODIV34C,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,1/1
-GSM5454920,s19_H7DIV15A,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/5
-GSM5454921,s20_H7DIV15B,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/7
-GSM5454922,s21_H7DIV15C,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0/10
-GSM5454923,s22_KODIV15A,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/18
-GSM5454924,s23_KODIV15B,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/12
-GSM5454925,s24_KODIV15C,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0/11
-GSM5454926,s25_H7DIV21A,WT,21,WT,34,hESC-derived neurons,neurons,0/28
-GSM5454927,s26_H7DIV21B,WT,21,WT,34,hESC-derived neurons,neurons,0/24
-GSM5454928,s27_H7DIV21C,WT,21,WT,34,hESC-derived neurons,neurons,0/26
-GSM5454929,s28_KODIV21A,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,4/4
-GSM5454930,s29_KODIV21B,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,9/11
-GSM5454931,s30_KODIV21C,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,3/3
-GSM5454932,s31_H7DIV34A,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2/2
-GSM5454933,s32_H7DIV34B,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2/4
-GSM5454934,s33_H7DIV34C,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,4/4
-GSM5454935,s34_KODIV34A,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,3/5
-GSM5454936,s35_KODIV34B,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,3/5
-GSM5454937,s36_KODIV34C,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,5/6
+GSM,title,geo_genotype,geo_differentiation_days,genotype,differentiation_days,cell_type,source_name,edit_site_deleted_reads,edit_site_spanning_reads
+GSM5454902,s1_H7DIV15A,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,3
+GSM5454903,s2_H7DIV15B,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,3
+GSM5454904,s3_H7DIV15C,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,9
+GSM5454905,s4_KODIV15A,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,7
+GSM5454906,s5_KODIV15B,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,6
+GSM5454907,s6_KODIV15C,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,9
+GSM5454908,s7_H7DIV21A,WT,21,WT,34,hESC-derived neurons,neurons,0,26
+GSM5454909,s8_H7DIV21B,WT,21,WT,34,hESC-derived neurons,neurons,0,20
+GSM5454910,s9_H7DIV21C,WT,21,WT,34,hESC-derived neurons,neurons,0,27
+GSM5454911,s10_KODIV21A,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,3,3
+GSM5454912,s11_KODIV21B,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,1,1
+GSM5454913,s12_KODIV21C,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,1,1
+GSM5454914,s13_H7DIV34A,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,5,6
+GSM5454915,s14_H7DIV34B,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2,2
+GSM5454916,s15_H7DIV34C,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,7,7
+GSM5454917,s16_KODIV34A,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,2,2
+GSM5454918,s17_KODIV34B,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,6,7
+GSM5454919,s18_KODIV34C,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,1,2
+GSM5454920,s19_H7DIV15A,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,4
+GSM5454921,s20_H7DIV15B,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,6
+GSM5454922,s21_H7DIV15C,WT,15,WT,15,hESC-derived neural progenitors,neural progenitor cells,0,10
+GSM5454923,s22_KODIV15A,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,15
+GSM5454924,s23_KODIV15B,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,9
+GSM5454925,s24_KODIV15C,SETBP1-KO,15,WT,21,hESC-derived neural progenitors,neural progenitor cells,0,9
+GSM5454926,s25_H7DIV21A,WT,21,WT,34,hESC-derived neurons,neurons,0,23
+GSM5454927,s26_H7DIV21B,WT,21,WT,34,hESC-derived neurons,neurons,0,18
+GSM5454928,s27_H7DIV21C,WT,21,WT,34,hESC-derived neurons,neurons,0,15
+GSM5454929,s28_KODIV21A,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,4,4
+GSM5454930,s29_KODIV21B,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,9,9
+GSM5454931,s30_KODIV21C,SETBP1-KO,21,SETBP1-KO,15,hESC-derived neural progenitors,neural progenitor cells,3,3
+GSM5454932,s31_H7DIV34A,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2,2
+GSM5454933,s32_H7DIV34B,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,2,2
+GSM5454934,s33_H7DIV34C,WT,34,SETBP1-KO,21,hESC-derived neural progenitors,neural progenitor cells,4,4
+GSM5454935,s34_KODIV34A,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,3,4
+GSM5454936,s35_KODIV34B,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,3,3
+GSM5454937,s36_KODIV34C,SETBP1-KO,34,SETBP1-KO,34,hESC-derived neurons,neurons,5,5

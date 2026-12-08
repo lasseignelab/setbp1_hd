@@ -1,0 +1,6 @@
+dataset,site_id,allele,carrier_label,chrom,pos,ref,alt,window_start,window_end,hgvs_c,hgvs_p,note
+cardo,exon4_cut_site,del_CAGCG,KO,chr18,44952981,ACAGCG,A,44952972,44952992,,,published KO edit (5-bp CAGCG deletion in exon 4)
+cardo,exon4_cut_site,del_CAGCA,KO,chr18,44952976,CCAGCA,C,44952972,44952992,,,second 5-bp deletion at the same cut site seen in KO reads (not in the GEO description)
+shaw,PATH2_E545X,PATH2_E545X,PATH2,chr18,44950973,G,T,44950973,44950973,c.1633G>T,p.Glu545Ter,PATH2 truncating variant
+shaw,PATH3_Y1066X,PATH3_Y1066X,PATH3,chr18,44952538,C,A,44952538,44952538,c.3198C>A,p.Tyr1066Ter,PATH3 truncating variant
+shaw,VUS2_T1387M,VUS2_T1387M,VUS2,chr18,45038644,C,T,45038644,45038644,c.4160C>T,p.Thr1387Met,VUS2 SET-domain missense variant
