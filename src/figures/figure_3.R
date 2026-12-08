@@ -74,7 +74,7 @@ performance_res <- read_csv(paste0(indir, "signature_performance_metrics.csv"))
 replication <- read_csv(paste0(indir, "replication_all_genes.csv"))
 
 # signature order used in every panel
-sig_levels <- c("Replication", "RRA", "Freq")
+sig_levels <- c("Replication", "RRA", "RRA_meta", "Freq")
 
 # DEG counts per dataset
 all_degs %>%
