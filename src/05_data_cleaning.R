@@ -67,9 +67,10 @@ if (!dir.exists(filepath)) dir.create(filepath, recursive = TRUE)
 # GSE180185 (Cardo et al.) lists its 18 libraries day-major (s1-3 WT d15,
 # s4-6 KO d15, s7-9 WT d21, ...) but the data follow a genotype-major order
 # (s1-9 WT d15/d21/d34, s10-18 SETBP1-KO d15/d21/d34):
-#   - genotype: the KO line's published 5-bp CAGCG deletion in SETBP1 exon 4
-#     is carried by every s10-18 library and by none of s1-9
-#     (setbp1_locus_genotype.sh);
+#   - genotype: reads with a 5-bp deletion at the SETBP1 exon 4 KO edit site
+#     (the published CAGCG deletion, plus a second CAGCA deletion at the same
+#     cut site) are found in every s10-18 library and in none of s1-9
+#     (setbp1_locus_genotype.sh; per-run read counts in the correction table);
 #   - day: within each genotype block, maturation markers rise s1-3 < s4-6 <
 #     s7-9 (time_course_heterogeneity.R label audit).
 # The correction table gives the corrected genotype/day (and the day-dependent
