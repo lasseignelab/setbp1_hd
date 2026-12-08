@@ -17,4 +17,5 @@ singularity exec --cleanenv \
                   Rscript --vanilla "${CAP_PROJECT_PATH}"/src/time_course_heterogeneity.R \
                   -i "${CAP_DATA_PATH}"/ \
                   -r "${CAP_RESULTS_PATH}"/ \
+                  -t "${CAP_PROJECT_PATH}"/doc/shaw_geo_sample_titles.csv \
                   -o "${CAP_RESULTS_PATH}"/time_course/
