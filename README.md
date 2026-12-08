@@ -37,7 +37,7 @@ This codebase was built using the [CAPTURE](https://github.com/lasseignelab/capt
     - Each library is deposited as 2 runs (summed in 05). The GEO genotype/day labels list the 18 libraries day-major, but the data are genotype-major: reads with a 5-bp deletion at the SETBP1 exon 4 KO edit site (the published CAGCG deletion, plus a second CAGCA deletion at the same cut site) come only from s10–s18, and maturation markers order each genotype block d15 < d21 < d34. 05 applies doc/cardo_label_correction.csv. The evidence is in figures/supp_figure_cardo_labels.R.
     - Days 15 and 21 are neural progenitors and day 34 is neurons. Replication with Shaw (NPC only) uses the Cardo KO vs WT contrast averaged over d15 and d21 (KOvsWT_NPC).
   - GSE262710: **Shaw et al.** [Identifying SETBP1 haploinsufficiency molecular pathways to improve patient diagnosis using induced pluripotent stem cells and neural disease modelling](https://pmc.ncbi.nlm.nih.gov/articles/PMC11443744/)
-    - Each line carries its own SETBP1 variant in the RNA reads and no other line does: PATH2 p.Glu545Ter (c.1633G>T), PATH3 p.Tyr1066Ter (c.3198C>A), and VUS2 p.Thr1387Met (c.4160C>T). Checked with setbp1_locus_genotype.sh. Timepoints were taken at d0 (iPSCs) and d24 (NPC) of NPC differentiation.
+    - Each line carries its own SETBP1 variant in the RNA reads and no other line does: PATH2 p.Glu545Ter (c.1633G>T), PATH3 p.Tyr1066Ter (c.3198C>A), and VUS2 p.Thr1387Met (c.4160C>T). Checked with setbp1_locus_genotype.sh. Timepoints were taken at d0 (iPSCs) and d24 (NPC) of NPC differentiation. doc/shaw_geo_sample_titles.csv gives each GSM's GEO title, day and biological replicate.
   - PRJNA898600 (Lin−c-Kit+ cells) & PRJNA974068 (Lin−c-Kit+ Sca-1+ cells): **Tanaka et al.** [SETBP1 is dispensable for normal and malignant hematopoiesis](https://www.nature.com/articles/s41375-023-01970-5)
   - GSE301238 (fibroblasts) & GSE301239 (induced neurons): **Wong et al.** [SETBP1 variants outside the degron disrupt DNA-binding, transcription and neuronal differentiation capacity to cause a heterogeneous neurodevelopmental disorder](https://www.nature.com/articles/s41467-025-64074-x)
 
@@ -62,13 +62,13 @@ src/
 ├── 06_job_eda.sh
 ├── 07_combined_eda.R               # Evaluates cross-study batch effects and combined data structure.
 ├── 07_job_combined_eda.sh
-├── 08_find_degs.R                  # Conducts differential expression analysis (DEA) to find significant gene changes.
+├── 08_find_degs.R                  # Conducts differential expression analysis (DEA) to find significant gene changes. Also writes contrast_correlation.csv per dataset: the sampling correlation between contrasts that share a group (e.g. the Shaw per-line contrasts share one WT group), used by the meta-analysis in 10.
 ├── 08_job_dea.sh
 ├── 09_analyze_degs.R               # Analyzes and visualizes the DEGs (e.g., volcano plots, functional enrichment).
 ├── 09_job_analyze_degs.sh
-├── 10_consensus_signature.R        # Derives the robust consensus transcriptomic signature across SETBP1-HD models.
+├── 10_consensus_signature.R        # Derives the robust consensus transcriptomic signature across SETBP1-HD models. RRA (robust rank aggregation) picks the genes. A per-gene multivariate random-effects meta-analysis gives the direction and effect size (meta_logFC). It uses 6 estimates (Cardo KOvsWT_15/21/34 nested in the KO line, plus Shaw VUS2/PATH2/PATH3 vs WT) on every gene with no DEG pre-filter, with the shared-WT covariance from 08, REML and a t-test. The RRA-meta signature (RRA_meta_consensus_signature.csv) feeds 11. Also reports: a cross-dataset replication test (Cardo KOvsWT_NPC vs Shaw NPC_HD); per-line diagnostics with a sign-flip control (replication_by_line.csv); and cameraPR module tests, including forebrain and neural crest/sensory sets.
 ├── 10_job_consensus_sig.sh
-├── 11_signature_reversion.R        # Queries the LINCS database to find drugs that reverse the consensus signature (WTCS FDR < 0.05), with drug-class enrichment and a replicated-genes-only sensitivity query.
+├── 11_signature_reversion.R        # Queries the LINCS database to find drugs that reverse the consensus signature (WTCS FDR < 0.05), with drug-class enrichment. The primary query is the RRA-meta signature: the top 100 genes per direction by RRA Score, with direction from meta_logFC. A sensitivity query keeps only genes where at least 5 of the 6 meta-analysis estimates agree in sign.
 ├── 11_job_sigsearch.sh
 ├── 12_drugtarget_degs.R            # Intersects drug candidate targets with prioritized SETBP1 regulatory targets.
 ├── 12_job_drugtarget_degs.sh
@@ -78,7 +78,7 @@ src/
 ├── functions.R                     # Custom reusable R functions used throughout the pipeline.
 ├── setbp1_locus_genotype.sh        # Array job (cardo, shaw). Genotypes every run at the SETBP1 edit sites in doc/setbp1_edit_sites.csv from the STAR BAMs: the Cardo KO deletions in exon 4, and the Shaw PATH2, PATH3 and VUS2 variants. It also calls variants across the SETBP1 exons. Outputs go to results/time_course/setbp1_locus/<dataset>/. Run any time after 04.
 ├── setbp1_locus_genotype.R         # Classifies each read spanning an edit site as reference, an expected allele or other, then calls each library's line with a joint likelihood model (log10 LR margin over the runner-up). It checks the calls against the GEO labels (and, for Cardo, the corrected ones) and runs a label-free clone-marker scan. Plots edit-site reads per run with the label strips.
-├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw), Cardo label audit (labels in use vs GEO-deposited and single swaps), BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
+├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw, separate panels; Shaw stages labelled iPSC (d0) and NPC (d24), with -t doc/shaw_geo_sample_titles.csv), Shaw NPC culture state (crest/sensory vs forebrain score, PC1, state-vs-genotype, and per-line refits as a sensitivity check), Cardo label audit (labels in use vs GEO-deposited and single swaps), BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
 ├── time_course_job.sh
 └── permutation_analysis/
     ├── 01_fetch_temporal_exp.sh      # Fetches BrainSpan and GTEx temporal gene expression data.
