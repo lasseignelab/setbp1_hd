@@ -92,6 +92,7 @@ contrast_defs <- list(
     KOvsWT_15 = "SETBP1_KO_15 - WT_15",
     KOvsWT_21 = "SETBP1_KO_21 - WT_21",
     KOvsWT_34 = "SETBP1_KO_34 - WT_34",
+    KOvsWT_NPC = "(SETBP1_KO_15 + SETBP1_KO_21) / 2 - (WT_15 + WT_21) / 2",
     WT_d34vsd15 = "WT_34 - WT_15"
   ),
   shaw = c(
@@ -104,7 +105,8 @@ contrast_defs <- list(
   )
 )
 axis_contrast <- c(cardo = "WT_d34vsd15", shaw = "WT_NPCvsIPSC")
-hd_contrast <- c(cardo = "KOvsWT_15", shaw = "NPC_HD")
+# the replication test's contrasts in 10 (progenitor stage in both datasets)
+hd_contrast <- c(cardo = "KOvsWT_NPC", shaw = "NPC_HD")
 
 read_dataset <- function(name) {
   rse <- readRDS(file.path(datadir, "processed", paste0(name, "_prepped_rse.rds")))
@@ -368,8 +370,9 @@ message("B. Cardo label audit...")
 # Isogenic KO vs WT should differ by a stable "genotype fingerprint" (clonal
 # and KO-driven genes) at every day. Define it from two days, test the third.
 # The labels in use come from 05: GSE180185 is deposited day-major but the
-# data are genotype-major, so 05 corrects genotype (SETBP1 CAGCG deletion,
-# setbp1_locus_genotype.sh) and day (maturation order within each genotype)
+# data are genotype-major, so 05 corrects genotype (5-bp deletions at the
+# SETBP1 exon 4 KO edit site, setbp1_locus_genotype.sh) and day (maturation
+# order within each genotype)
 # from doc/cardo_label_correction.csv. The audit checks the labels in use
 # against the GEO-deposited labels and against every single swap of them.
 
@@ -773,8 +776,8 @@ if (has_brainspan) {
 ###### D. HETEROGENEITY BETWEEN HD CONTRASTS ######
 message("D. Contrast heterogeneity...")
 hd_cons <- c(
-  "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT",
-  "NPC_HD", "IPSC_HD"
+  "KOvsWT_15", "KOvsWT_21", "KOvsWT_NPC", "KOvsWT_34", "VUSvsWT",
+  "PATH2vsWT", "PATH3vsWT", "NPC_HD", "IPSC_HD"
 )
 lfc_wide <- stats %>%
   filter(contrast %in% hd_cons) %>%

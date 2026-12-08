@@ -203,6 +203,20 @@ length(unique(consensus_long$gene))
 ###### PRIORTIZE DEGS TO MAKE SIGNATURE ######
 ### primary) replication across datasets ###
 print(paste0("Testing replication of each gene across datasets..."))
+# The two datasets are the independent units of replication, so each gets ONE
+# estimate per gene at the neural progenitor stage (Shaw has only iPSC and NPC
+# RNA-seq; Cardo day 34 cultures are neurons):
+#   Cardo KOvsWT_NPC -- 08's KO vs WT contrast averaged over the two
+#     progenitor days, 15 and 21. Day 34 is shown descriptively only.
+#   Shaw NPC_HD -- limma's pooled contrast of the three HD lines vs the single
+#     WT line. VUSvsWT, PATH2vsWT and PATH3vsWT all share that WT line, so
+#     treating them as separate studies would count Shaw three times.
+# "Core" genes also replicate with each Cardo progenitor day on its own.
+# A random-effects meta-analysis of the six per-day/per-line contrasts was
+# used before this and dropped: the contrasts do not estimate one common
+# effect (median I^2 ~93%), so the pooled estimate mostly reflected
+# between-contrast variance, and it counted Shaw's WT line three times.
+#
 # Test, on every gene tested in both datasets (so it does not depend on DEG
 # calls): p_rep = max(P_cardo, P_shaw) if the two logFC signs agree, else 1.
 # This is the 2-of-2 partial conjunction test (Benjamini & Heller 2008): it is
@@ -210,13 +224,14 @@ print(paste0("Testing replication of each gene across datasets..."))
 # Using two-sided P values already accounts for testing either direction.
 # q_rep = BH across genes. Effect size: fixed-effect (inverse-variance) pooled
 # logFC. Cochran's Q p is descriptive only; k = 2 cannot support a tau^2.
-rep_contrasts <- c(cardo = "KOvsWT_15", shaw = "NPC_HD")
-core_contrast <- "KOvsWT_34" # later Cardo stage: flags a stage-robust core
+rep_contrasts <- c(cardo = "KOvsWT_NPC", shaw = "NPC_HD")
+# each Cardo progenitor day on its own: genes replicating with both are "core"
+core_contrasts <- c("KOvsWT_15", "KOvsWT_21")
 q_rep_th <- 0.1 # same FDR as the per-contrast DEG calls in 08_find_degs.R
 
 # contrasts shown alongside the test (descriptive only, not pooled)
 describe_contrasts <- c(
-  "KOvsWT_15", "KOvsWT_21", "KOvsWT_34",
+  "KOvsWT_15", "KOvsWT_21", "KOvsWT_NPC", "KOvsWT_34",
   "VUSvsWT", "PATH2vsWT", "PATH3vsWT", "NPC_HD", "IPSC_HD"
 )
 
@@ -276,8 +291,18 @@ replicate_pair <- function(con_a, con_b) {
 }
 
 rep_primary <- replicate_pair(rep_contrasts[["cardo"]], rep_contrasts[["shaw"]])
-rep_core <- replicate_pair(core_contrast, rep_contrasts[["shaw"]]) %>%
-  select(gene, core_direction = shared_direction, core_q_rep = q_rep)
+# core: replicated with every Cardo progenitor day on its own, in one direction
+rep_core <- map_dfr(core_contrasts, function(con) {
+  replicate_pair(con, rep_contrasts[["shaw"]]) %>%
+    select(gene, shared_direction, q_rep)
+}) %>%
+  group_by(gene) %>%
+  summarise(
+    core_direction = if (n_distinct(shared_direction) == 1 &&
+      n() == length(core_contrasts)) first(shared_direction) else NA_character_,
+    core_q_rep = max(q_rep),
+    .groups = "drop"
+  )
 
 # per-contrast logFC and adj.P for every contrast of interest
 contrast_desc <- combined_unfilt %>%
@@ -334,7 +359,7 @@ replication <- rep_primary %>%
   left_join(rep_core, by = "gene") %>%
   mutate(
     replicated = q_rep < q_rep_th,
-    # also replicates with Cardo day 34, in the same direction
+    # also replicates with Cardo day 15 and day 21 each, in the same direction
     core = replicated & !is.na(core_direction) &
       core_q_rep < q_rep_th & core_direction == shared_direction,
     rep_status = factor(
@@ -363,7 +388,8 @@ message(
   " | replicated (q_rep < ", q_rep_th, "): ", nrow(rep_signature),
   " (", sum(rep_signature$shared_direction == "Up"), " up / ",
   sum(rep_signature$shared_direction == "Down"), " down)",
-  " | core (also with ", core_contrast, "): ", sum(rep_signature$core),
+  " | core (also with ", paste(core_contrasts, collapse = " and "), "): ",
+  sum(rep_signature$core),
   " | q_rep < 0.05: ", sum(replication$q_rep < 0.05)
 )
 message(
@@ -1072,6 +1098,15 @@ forest_genes <- unique(c(
   "SPON1" # sign-discordant example: down in Cardo d15, up in Shaw NPC_HD
 ))
 
+pooled_role <- paste0(
+  "Pooled (", rep_contrasts[["cardo"]], " + ", rep_contrasts[["shaw"]], ")"
+)
+forest_row_levels <- combined_unfilt %>%
+  distinct(dataset, contrast) %>%
+  filter(contrast %in% describe_contrasts) %>%
+  arrange(match(contrast, describe_contrasts)) %>%
+  transmute(row = paste(dataset, contrast, sep = ": ")) %>%
+  pull(row)
 forest_rows <- combined_unfilt %>%
   filter(contrast %in% describe_contrasts, gene_name %in% forest_genes) %>%
   left_join(contrast_df, by = c("dataset", "contrast")) %>%
@@ -1086,7 +1121,7 @@ forest_rows <- combined_unfilt %>%
       transmute(
         gene, gene_name, dataset = "pooled", contrast = "Fixed effect",
         logFC = fe_logFC, half_ci = qnorm(0.975) * fe_se,
-        role = "Pooled (d15 + NPC_HD)"
+        role = pooled_role
       )
   ) %>%
   left_join(select(replication, gene, q_rep), by = "gene") %>%
@@ -1094,12 +1129,7 @@ forest_rows <- combined_unfilt %>%
     panel = paste0(gene_name, "  (q_rep = ", signif(q_rep, 2), ")"),
     row = factor(
       paste(dataset, contrast, sep = ": "),
-      levels = rev(c(
-        paste(
-          c(rep("cardo", 3), rep("shaw", 5)), describe_contrasts, sep = ": "
-        ),
-        "pooled: Fixed effect"
-      ))
+      levels = rev(c(forest_row_levels, "pooled: Fixed effect"))
     )
   )
 
@@ -1108,13 +1138,12 @@ p_forest <- ggplot(forest_rows, aes(x = logFC, y = row, colour = role)) +
   geom_errorbar(aes(xmin = logFC - half_ci, xmax = logFC + half_ci),
                 width = 0.25) +
   geom_point(aes(shape = role), size = 2.4) +
-  scale_shape_manual(values = c(
-    "Replication test" = 16, "Other contrast" = 16,
-    "Pooled (d15 + NPC_HD)" = 18
+  scale_shape_manual(values = setNames(
+    c(16, 16, 18), c("Replication test", "Other contrast", pooled_role)
   )) +
-  scale_colour_manual(values = c(
-    "Replication test" = "black", "Other contrast" = "grey60",
-    "Pooled (d15 + NPC_HD)" = "#4DAF4A"
+  scale_colour_manual(values = setNames(
+    c("black", "grey60", "#4DAF4A"),
+    c("Replication test", "Other contrast", pooled_role)
   )) +
   facet_wrap(~panel, scales = "free_x", ncol = 4) +
   labs(x = "log2 fold change (95% CI)", y = NULL, colour = NULL, shape = NULL) +

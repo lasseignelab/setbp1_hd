@@ -292,9 +292,9 @@ ggsave(paste0(outdir, "signature_performance_validation.png"),
 )
 
 ### CROSS-DATASET REPLICATION SCATTER ###
-# Cardo day-15 KO vs Shaw NPC HD logFC for every gene tested in both datasets,
-# coloured by the replication test (q_rep < 0.1; core = also replicates with
-# Cardo day 34)
+# Cardo progenitor-stage KO (mean of days 15 and 21) vs Shaw NPC HD logFC for
+# every gene tested in both datasets, coloured by the replication test
+# (q_rep < 0.1; core = also replicates with Cardo day 15 and day 21 each)
 status_colors <- c(
   "Up (core)"      = "#B2182B",
   "Up"             = "#F4A582",
@@ -324,7 +324,7 @@ rep_plot <- ggplot(replication, aes(x = cardo_logFC, y = shaw_logFC)) +
   ) +
   scale_colour_manual(values = status_colors, drop = TRUE) +
   labs(
-    x = "Cardo KO vs WT, day 15 (log2FC)",
+    x = "Cardo KO vs WT, NPC days 15 + 21 (log2FC)",
     y = "Shaw SETBP1-HD vs WT, NPC (log2FC)",
     colour = paste0("Replicated (n = ", sum(replication$replicated), ")")
   ) +

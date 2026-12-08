@@ -34,8 +34,10 @@ This codebase was built using the [CAPTURE](https://github.com/lasseignelab/capt
 ## Data
 - **Signature reversion drug repurposing analyses:**
   - GSE180185: **Cardo et al.** [Impaired neurogenesis and neural progenitor fate choice in a human stem cell model of SETBP1 disorder](https://pmc.ncbi.nlm.nih.gov/articles/PMC9940404/)
-    - Each library is deposited as 2 runs (summed in 05). The GEO genotype/day labels list the 18 libraries day-major, but the data are genotype-major: the KO line's SETBP1 CAGCG deletion is carried only by s10–s18, and maturation markers order each genotype block d15 < d21 < d34. 05 applies doc/cardo_label_correction.csv.
+    - Each library is deposited as 2 runs (summed in 05). The GEO genotype/day labels list the 18 libraries day-major, but the data are genotype-major: reads with a 5-bp deletion at the SETBP1 exon 4 KO edit site (the published CAGCG deletion, plus a second CAGCA deletion at the same cut site) come only from s10–s18, and maturation markers order each genotype block d15 < d21 < d34. 05 applies doc/cardo_label_correction.csv. The evidence is in figures/supp_figure_cardo_labels.R.
+    - Days 15 and 21 are neural progenitors and day 34 is neurons. Replication with Shaw (NPC only) uses the Cardo KO vs WT contrast averaged over d15 and d21 (KOvsWT_NPC).
   - GSE262710: **Shaw et al.** [Identifying SETBP1 haploinsufficiency molecular pathways to improve patient diagnosis using induced pluripotent stem cells and neural disease modelling](https://pmc.ncbi.nlm.nih.gov/articles/PMC11443744/)
+    - Each line carries its own SETBP1 variant in the RNA reads and no other line does: PATH2 p.Glu545Ter (c.1633G>T), PATH3 p.Tyr1066Ter (c.3198C>A), and VUS2 p.Thr1387Met (c.4160C>T). Checked with setbp1_locus_genotype.sh. Timepoints were taken at d0 (iPSCs) and d24 (NPC) of NPC differentiation.
   - PRJNA898600 (Lin−c-Kit+ cells) & PRJNA974068 (Lin−c-Kit+ Sca-1+ cells): **Tanaka et al.** [SETBP1 is dispensable for normal and malignant hematopoiesis](https://www.nature.com/articles/s41375-023-01970-5)
   - GSE301238 (fibroblasts) & GSE301239 (induced neurons): **Wong et al.** [SETBP1 variants outside the degron disrupt DNA-binding, transcription and neuronal differentiation capacity to cause a heterogeneous neurodevelopmental disorder](https://www.nature.com/articles/s41467-025-64074-x)
 
@@ -72,10 +74,10 @@ src/
 ├── 12_job_drugtarget_degs.sh
 ├── 13_drug_safety.py               # Scrapes and evaluates pediatric/pregnancy safety profiles for top drug candidates.
 ├── 13_job_drug_safety.sh
-├── figures/                        # Scripts for generating final publication figures.
+├── figures/                        # Scripts for generating final publication figures. supp_figure_cardo_labels.R (job_supp_figure_cardo_labels.sh) draws the evidence for the Cardo label correction (edit-site reads per run, maturation by day, label audit); run it after setbp1_locus_genotype.sh and time_course_job.sh.
 ├── functions.R                     # Custom reusable R functions used throughout the pipeline.
-├── setbp1_locus_genotype.sh        # Genotypes every Cardo run at the SETBP1 locus from the STAR BAMs (the KO line's CAGCG deletion in exon 4); genotype evidence for the Cardo label correction. Run any time after 04.
-├── setbp1_locus_genotype.R         # Summarises the locus pileup without using labels: clone-marker alleles, each library's genotype, and agreement with the GEO and corrected labels.
+├── setbp1_locus_genotype.sh        # Array job (cardo, shaw). Genotypes every run at the SETBP1 edit sites in doc/setbp1_edit_sites.csv from the STAR BAMs: the Cardo KO deletions in exon 4, and the Shaw PATH2, PATH3 and VUS2 variants. It also calls variants across the SETBP1 exons. Outputs go to results/time_course/setbp1_locus/<dataset>/. Run any time after 04.
+├── setbp1_locus_genotype.R         # Classifies each read spanning an edit site as reference, an expected allele or other, then calls each library's line with a joint likelihood model (log10 LR margin over the runner-up). It checks the calls against the GEO labels (and, for Cardo, the corrected ones) and runs a label-free clone-marker scan. Plots edit-site reads per run with the label strips.
 ├── time_course_heterogeneity.R     # Marker time courses (Cardo vs Shaw), Cardo label audit (labels in use vs GEO-deposited and single swaps), BrainSpan staging, contrast heterogeneity, and composition sensitivity of the replicated genes. Run after 10.
 ├── time_course_job.sh
 └── permutation_analysis/
