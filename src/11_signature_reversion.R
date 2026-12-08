@@ -21,7 +21,7 @@ parser$add_argument("-o", "--output_dir",
 )
 parser$add_argument("--skip_sensitivity",
   action = "store_true", default = FALSE,
-  help = "Skip the second LINCS query built from replicated genes only"
+  help = "Skip the second LINCS query built from the consistent-direction genes only" # nolint
 )
 
 # get command line options, if help option encountered print help and exit
@@ -65,10 +65,11 @@ message("Loading in lincs2 annotation EH db...")
 
 ###### READ IN DATA ######
 
-# replication test results for every gene tested in both datasets (from
-# 10_consensus_signature.R); entrez holds every mapped Entrez ID, ";"-separated
-rep_genes <- read_csv(
-  paste0(querypath, "replication_all_genes.csv"),
+# RRA-meta signature (from 10_consensus_signature.R): consensus genes with RRA
+# Score < 0.05, signed by the meta-analysis pooled logFC (|meta_logFC| > 0.1);
+# entrez holds every mapped Entrez ID, ";"-separated
+sig_genes <- read_csv(
+  paste0(querypath, "RRA_meta_consensus_signature.csv"),
   col_types = cols(entrez = col_character())
 )
 # SETBP1 regulatory targets
@@ -86,46 +87,51 @@ setbp1_targets_top <- read_csv(paste0(
 # genes available in LINCS DB
 db_genes <- h5read(lincs2, "rownames", drop = TRUE)
 
-# one LINCS-mapped Entrez ID per gene with shared_direction
-rep_lincs <- rep_genes %>%
-  filter(!is.na(shared_direction)) %>%
+# one LINCS-mapped Entrez ID per signature gene
+sig_lincs <- sig_genes %>%
   separate_longer_delim(entrez, delim = ";") %>%
   filter(entrez %in% db_genes) %>%
   distinct(gene, .keep_all = TRUE)
 message(
-  "Same-direction genes with an Entrez ID in LINCS: ",
-  n_distinct(rep_lincs$gene), " of ",
-  sum(!is.na(rep_genes$shared_direction))
+  "RRA-meta signature genes with an Entrez ID in LINCS: ",
+  n_distinct(sig_lincs$gene), " of ", nrow(sig_genes)
 )
 
-# primary query = the 100 strongest genes per direction, ranked by the
-# replication p (ties broken on the pooled z); every query gene changes in the
-# same direction in Cardo and Shaw. Fewer than half reach q_rep < 0.1, so the
-# sensitivity query keeps only replicated genes (all of them that are in LINCS,
-# up to 100 per direction) to check that the drug hits do not depend on the
-# sub-threshold genes that fill out the primary query.
+# primary query = the original RRA-meta design: up to 100 genes per direction
+# (direction from the meta-analysis pooled logFC), ranked by RRA Score. The
+# pooled logFC is not significant after allowing for between-contrast
+# heterogeneity (see 10's meta-analysis), so the sensitivity query keeps only
+# genes whose direction agrees in >= 5 of the 6 meta-analysis estimates, to
+# check that the drug hits do not depend on genes the contrasts disagree on.
 n_query <- 100
-top_by_replication <- function(direction, replicated_only = FALSE) {
-  rep_lincs %>%
-    filter(shared_direction == direction, replicated | !replicated_only) %>%
-    arrange(p_rep, desc(abs(z_fe))) %>%
+min_same_sign <- 5
+top_by_rra <- function(direction, consistent_only = FALSE) {
+  sig_lincs %>%
+    filter(
+      Direction == direction,
+      !consistent_only | n_same_sign >= min_same_sign
+    ) %>%
+    arrange(Score) %>%
     slice_head(n = n_query)
 }
-degs_up <- top_by_replication("Up")
-degs_down <- top_by_replication("Down")
-rep_up <- top_by_replication("Up", replicated_only = TRUE)
-rep_down <- top_by_replication("Down", replicated_only = TRUE)
+degs_up <- top_by_rra("Up")
+degs_down <- top_by_rra("Down")
+cons_up <- top_by_rra("Up", consistent_only = TRUE)
+cons_down <- top_by_rra("Down", consistent_only = TRUE)
 
 iwalk(
   list(
     "Primary up" = degs_up, "Primary down" = degs_down,
-    "Replicated-only up" = rep_up, "Replicated-only down" = rep_down
+    "Consistent-only up" = cons_up, "Consistent-only down" = cons_down
   ),
   function(q, nm) {
     message(
-      nm, " query: ", nrow(q), " genes | ",
-      sum(q$replicated), " replicated (q_rep < 0.1) | max q_rep = ",
-      signif(max(q$q_rep), 3), " | max p_rep = ", signif(max(q$p_rep), 3)
+      nm, " query: ", nrow(q), " genes | max RRA Score = ",
+      signif(max(q$Score), 3), " | meta_logFC range ",
+      paste(round(range(q$meta_logFC), 2), collapse = " to "),
+      " | min meta_q = ", signif(min(q$meta_q), 3),
+      " | >= ", min_same_sign, " of 6 estimates agree: ",
+      sum(q$n_same_sign >= min_same_sign)
     )
   }
 )
@@ -219,24 +225,24 @@ message(
   paste(moa_primary$MOA[moa_primary$padj < 0.1], collapse = ", ")
 )
 
-###### SENSITIVITY: REPLICATED-ONLY QUERY ######
+###### SENSITIVITY: CONSISTENT-DIRECTION QUERY ######
 
 if (!args$skip_sensitivity) {
-  lincs_rep <- run_lincs(rep_up, rep_down)
-  write_rds(lincs_rep, paste0(filepath, "lincs_results_replicated_query.rds"))
+  lincs_cons <- run_lincs(cons_up, cons_down)
+  write_rds(lincs_cons, paste0(filepath, "lincs_results_consistent_query.rds"))
 
   both <- inner_join(
     lincs@result %>% select(pert, cell, type, WTCS, WTCS_FDR),
-    lincs_rep@result %>%
+    lincs_cons@result %>%
       select(pert, cell, type,
-        WTCS_rep_query = WTCS, WTCS_FDR_rep_query = WTCS_FDR
+        WTCS_cons_query = WTCS, WTCS_FDR_cons_query = WTCS_FDR
       ),
     by = c("pert", "cell", "type")
   )
   message(
-    "Spearman WTCS, primary vs replicated-only query (all ", nrow(both),
+    "Spearman WTCS, primary vs consistent-only query (all ", nrow(both),
     " signatures): ",
-    round(cor(both$WTCS, both$WTCS_rep_query, method = "spearman"), 3)
+    round(cor(both$WTCS, both$WTCS_cons_query, method = "spearman"), 3)
   )
 
   # brain-cell signatures that reverse with either query
@@ -244,28 +250,28 @@ if (!args$skip_sensitivity) {
     filter(cell %in% brain_cells) %>%
     mutate(
       reverser = WTCS < 0 & WTCS_FDR < fdr_th,
-      reverser_rep_query = WTCS_rep_query < 0 & WTCS_FDR_rep_query < fdr_th
+      reverser_cons_query = WTCS_cons_query < 0 & WTCS_FDR_cons_query < fdr_th
     ) %>%
-    filter(reverser | reverser_rep_query) %>%
+    filter(reverser | reverser_cons_query) %>%
     left_join(pert_moa, by = "pert") %>%
     arrange(WTCS)
   message(
     "Brain-cell reversal signatures (primary): ", sum(sens_brain$reverser),
-    " | also significant with replicated-only query: ",
-    sum(sens_brain$reverser & sens_brain$reverser_rep_query),
+    " | also significant with consistent-only query: ",
+    sum(sens_brain$reverser & sens_brain$reverser_cons_query),
     " | same sign (WTCS < 0): ",
-    sum(sens_brain$reverser & sens_brain$WTCS_rep_query < 0),
-    " | significant only with replicated-only query: ",
-    sum(!sens_brain$reverser & sens_brain$reverser_rep_query)
+    sum(sens_brain$reverser & sens_brain$WTCS_cons_query < 0),
+    " | significant only with consistent-only query: ",
+    sum(!sens_brain$reverser & sens_brain$reverser_cons_query)
   )
   write_csv(sens_brain, paste0(filepath, "lincs_braincells_sensitivity.csv"))
 
   moa_primary <- moa_primary %>%
     left_join(
-      moa_enrichment(lincs_rep@result) %>%
+      moa_enrichment(lincs_cons@result) %>%
         select(MOA,
-          n_reversers_rep_query = n_reversers, reversers_rep_query = reversers,
-          p_rep_query = p, padj_rep_query = padj
+          n_reversers_cons_query = n_reversers, reversers_cons_query = reversers,
+          p_cons_query = p, padj_cons_query = padj
         ),
       by = "MOA"
     )
