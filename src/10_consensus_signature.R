@@ -10,6 +10,7 @@ suppressPackageStartupMessages({
   library(gprofiler2)
   library(RobustRankAggreg)
   library(metafor)
+  library(limma)
   library(circlize)
   library(tidyverse)
   library(readxl)
@@ -201,24 +202,16 @@ print(paste0("Number of consensus genes: "))
 length(unique(consensus_long$gene))
 
 ###### PRIORTIZE DEGS TO MAKE SIGNATURE ######
-### primary) replication across datasets ###
+### replication across datasets (reported test) ###
 print(paste0("Testing replication of each gene across datasets..."))
 # The two datasets are the independent units of replication, so each gets ONE
-# estimate per gene at the neural progenitor stage (Shaw has only iPSC and NPC
-# RNA-seq; Cardo day 34 cultures are neurons):
-#   Cardo KOvsWT_NPC -- 08's KO vs WT contrast averaged over the two
-#     progenitor days, 15 and 21. Day 34 is shown descriptively only.
+# estimate per gene at the NPC stage:
+#   Cardo KOvsWT_NPC -- KO vs WT contrast averaged over the two NPC timepoints
 #   Shaw NPC_HD -- limma's pooled contrast of the three HD lines vs the single
 #     WT line. VUSvsWT, PATH2vsWT and PATH3vsWT all share that WT line, so
 #     treating them as separate studies would count Shaw three times.
-# "Core" genes also replicate with each Cardo progenitor day on its own.
-# A random-effects meta-analysis of the six per-day/per-line contrasts was
-# used before this and dropped: the contrasts do not estimate one common
-# effect (median I^2 ~93%), so the pooled estimate mostly reflected
-# between-contrast variance, and it counted Shaw's WT line three times.
 #
-# Test, on every gene tested in both datasets (so it does not depend on DEG
-# calls): p_rep = max(P_cardo, P_shaw) if the two logFC signs agree, else 1.
+# p_rep = max(P_cardo, P_shaw) if the two logFC signs agree, else 1.
 # This is the 2-of-2 partial conjunction test (Benjamini & Heller 2008): it is
 # small only when the gene changes in the same direction in BOTH datasets.
 # Using two-sided P values already accounts for testing either direction.
@@ -401,6 +394,160 @@ print(table(replication$rep_status))
 write_csv(replication, paste0(outdir, "replication_all_genes.csv"))
 write_csv(rep_signature, paste0(outdir, "replication_consensus_genes.csv"))
 
+### per-line replication diagnostic ###
+# The replication test above uses Shaw's pooled NPC_HD contrast. Each Shaw line
+# is tested against Cardo here too, as a diagnostic only (three more tests per
+# Cardo contrast, so not a route to a larger replicated set). The same test
+# with one sign flipped counts genes that "replicate" in OPPOSITE directions:
+# if that count is as large as the same-direction count, the same-direction
+# genes are not evidence of a shared effect.
+rep_line_pairs <- crossing(
+  cardo = c("KOvsWT_NPC", "KOvsWT_15", "KOvsWT_21"),
+  shaw = c("NPC_HD", "VUSvsWT", "PATH2vsWT", "PATH3vsWT")
+)
+replication_by_line <- pmap_dfr(rep_line_pairs, function(cardo, shaw) {
+  replicate_pair(cardo, shaw) %>%
+    mutate(
+      opposite = sign(logFC_a) == -sign(logFC_b),
+      q_opp = p.adjust(if_else(opposite, pmax(P_a, P_b), 1), method = "BH")
+    ) %>%
+    summarise(
+      cardo = cardo, shaw = shaw, n_genes = n(),
+      spearman_rho = cor(logFC_a, logFC_b, method = "spearman"),
+      frac_same_sign = mean(!is.na(shared_direction)),
+      n_same_q = sum(q_rep < q_rep_th),
+      n_opposite_q = sum(q_opp < q_rep_th)
+    )
+})
+print(replication_by_line)
+write_csv(replication_by_line, paste0(outdir, "replication_by_line.csv"))
+
+### meta-analysis: effect size and direction for the RRA signature ###
+print(paste0("Multivariate random-effects meta-analysis per gene..."))
+# One estimate per HD contrast: Cardo KO vs WT at d15, d21 and d34 (one KO
+# line, three independent sample sets) and Shaw VUS2, PATH2 and PATH3 vs WT
+# at NPC (three lines, one shared WT group). Every gene tested in all six is
+# fitted with ALL six estimates, whether or not it is a DEG in them.
+# This replaces the pre-831f25c meta-analysis (univariate rma on consensus_degs),
+# which (1) pooled only the contrasts in which a gene was already a DEG, so
+# each pooled logFC came from significant estimates only and was inflated
+# (median |logFC| 0.61 vs 0.38 here for the RRA genes); (2) treated the three
+# Shaw contrasts as independent although they share the WT group; and (3) used
+# a z-test with k = 2-5, which is anti-conservative.
+# Here: V holds each estimate's sampling variance and, within Shaw, the
+# shared-WT covariance (r ~0.33-0.37, from 08's contrast_correlation.csv);
+# random effects for line and for estimate within line (Cardo's days share
+# one KO line); t-based test with k - 1 df. Fits that fail fall back to a
+# single random effect per estimate (meta_model records which).
+# The contrasts do not share one effect (Q p < 0.05 for most genes), so
+# meta_p / meta_q are reported but are not used to select genes: the pooled
+# logFC gives the direction and effect size for the RRA genes (as in the
+# original RRA-meta design) and n_same_sign shows how consistent it is.
+meta_design <- tibble(
+  estimate = c(
+    "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT"
+  ),
+  line = c(
+    "Cardo_KO", "Cardo_KO", "Cardo_KO", "Shaw_VUS2", "Shaw_PATH2", "Shaw_PATH3"
+  )
+)
+k_meta <- nrow(meta_design)
+
+# sampling correlation between estimates of the same dataset (08's design;
+# limma's unweighted approximation). Cross-dataset pairs are independent.
+read_contrast_cor <- function(dataset_name) {
+  file <- file.path(degs, dataset_name, "contrast_correlation.csv")
+  if (!file.exists(file)) {
+    stop("Missing file: ", file, " -- rerun 08_find_degs.R")
+  }
+  read_csv(file, show_col_types = FALSE)
+}
+contrast_cor <- bind_rows(read_contrast_cor("cardo"), read_contrast_cor("shaw"))
+r_meta <- diag(k_meta)
+dimnames(r_meta) <- list(meta_design$estimate, meta_design$estimate)
+for (a in meta_design$estimate) {
+  for (b in setdiff(meta_design$estimate, a)) {
+    r_ab <- contrast_cor$r[contrast_cor$contrast_a == a &
+      contrast_cor$contrast_b == b]
+    if (length(r_ab) == 1) r_meta[a, b] <- r_ab
+  }
+}
+print(round(r_meta, 3))
+
+meta_input <- map_dfr(
+  set_names(meta_design$estimate), contrast_stats, .id = "estimate"
+) %>%
+  group_by(gene) %>%
+  filter(n() == k_meta) %>%
+  ungroup() %>%
+  mutate(estimate = factor(estimate, levels = meta_design$estimate)) %>%
+  arrange(gene, estimate)
+meta_dat <- as.data.frame(meta_design)
+
+fit_meta_gene <- function(d) {
+  v <- outer(d$se, d$se) * r_meta
+  fit_with <- function(random) {
+    tryCatch(
+      suppressWarnings(rma.mv(
+        d$logFC, v, random = random, data = meta_dat, test = "t",
+        method = "REML"
+      )),
+      error = function(e) NULL
+    )
+  }
+  model <- "line/estimate"
+  fit <- fit_with(~ 1 | line / estimate)
+  if (is.null(fit)) {
+    model <- "estimate"
+    fit <- fit_with(~ 1 | estimate)
+  }
+  if (is.null(fit)) return(tibble(meta_model = "failed"))
+  # I^2: share of total variance from between-estimate heterogeneity, using
+  # the Higgins-Thompson typical sampling variance
+  w <- 1 / diag(v)
+  typical_v <- (k_meta - 1) * sum(w) / (sum(w)^2 - sum(w^2))
+  tau2 <- sum(fit$sigma2)
+  tibble(
+    meta_model = model,
+    meta_logFC = as.numeric(fit$b), meta_se = fit$se,
+    meta_ci_lb = fit$ci.lb, meta_ci_ub = fit$ci.ub, meta_p = fit$pval,
+    QE = fit$QE, QEp = fit$QEp,
+    sigma2_line = fit$sigma2[1],
+    sigma2_estimate = if (length(fit$sigma2) > 1) fit$sigma2[2] else NA_real_,
+    I2 = 100 * tau2 / (tau2 + typical_v),
+    n_same_sign = sum(sign(d$logFC) == sign(as.numeric(fit$b)))
+  )
+}
+
+# parallel when the job has several cores (SLURM_CPUS_PER_TASK)
+n_cores <- max(1L, as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1")))
+meta_t0 <- proc.time()
+meta_by_gene <- split(meta_input, meta_input$gene)
+meta_fits <- parallel::mclapply(meta_by_gene, fit_meta_gene, mc.cores = n_cores)
+meta_stats <- bind_rows(meta_fits, .id = "gene") %>%
+  mutate(meta_q = p.adjust(meta_p, method = "BH")) %>%
+  left_join(
+    meta_input %>%
+      select(gene, gene_name, estimate, logFC) %>%
+      pivot_wider(
+        names_from = estimate, values_from = logFC, names_glue = "{estimate}_logFC"
+      ),
+    by = "gene"
+  ) %>%
+  relocate(gene, gene_name, meta_model, meta_logFC, meta_se, meta_ci_lb,
+           meta_ci_ub, meta_p, meta_q)
+message(
+  "Meta-analysis: ", nrow(meta_stats), " genes in ",
+  round((proc.time() - meta_t0)[["elapsed"]] / 60, 1), " min (", n_cores,
+  " core(s)) | fits: ", paste(names(table(meta_stats$meta_model)),
+    table(meta_stats$meta_model), sep = " ", collapse = ", "),
+  " | meta_q < 0.05: ", sum(meta_stats$meta_q < 0.05, na.rm = TRUE),
+  " | Q p < 0.05 (heterogeneous): ",
+  round(100 * mean(meta_stats$QEp < 0.05, na.rm = TRUE)), "% of genes",
+  " | median I2: ", round(median(meta_stats$I2, na.rm = TRUE)), "%"
+)
+write_csv(meta_stats, paste0(outdir, "metaanalysis_all_genes.csv"))
+
 ### comparator 1) high frequency DEGs ###
 print(paste0("Finding high-frequency ('majority vote') DEGs..."))
 freq_degs <- consensus_long %>%
@@ -494,10 +641,52 @@ rra_results <- rra %>%
 
 write_csv(rra_results, paste0(outdir, "rankaggregate_consensus_signature.csv"))
 
-# signatures compared throughout (Ensembl IDs)
+### RRA + meta-analysis signature: the LINCS query (11_signature_reversion.R) ###
+# The original design: RRA picks the genes (consensus genes with RRA Score <
+# 0.05) and the meta-analysis pooled logFC gives each one a direction and an
+# effect size (|meta_logFC| > 0.1). Genes whose pooled logFC is near zero
+# (contrasts cancel out) are left out of the query. n_same_sign (of 6
+# estimates), I2 and meta_q are kept so the query can be checked against the
+# genes with the most consistent direction.
+lfc_th <- 0.1
+rra_score_th <- 0.05
+rra_meta <- rra %>%
+  rename(gene = Name) %>%
+  left_join(gene_names, by = "gene") %>%
+  left_join(entrez_degs, by = "gene") %>%
+  left_join(
+    select(meta_stats, gene, meta_model, meta_logFC, meta_se, meta_ci_lb,
+           meta_ci_ub, meta_p, meta_q, QEp, I2, n_same_sign),
+    by = "gene"
+  ) %>%
+  mutate(
+    Direction = case_when(
+      Score < rra_score_th & meta_logFC > lfc_th ~ "Up",
+      Score < rra_score_th & meta_logFC < -lfc_th ~ "Down",
+      TRUE ~ "Non-significant/inconsistent"
+    )
+  ) %>%
+  arrange(Score)
+rra_meta_sig <- rra_meta %>%
+  filter(Direction != "Non-significant/inconsistent") %>%
+  mutate(method = "RRA_meta")
+message(
+  "RRA-meta: ", sum(rra_meta$Score < rra_score_th), " consensus genes with RRA ",
+  "Score < ", rra_score_th, " | ", sum(rra_meta_sig$Direction == "Up"), " up / ",
+  sum(rra_meta_sig$Direction == "Down"), " down at |meta_logFC| > ", lfc_th,
+  " | of these, >= 5 of ", k_meta, " estimates agree in sign: ",
+  sum(rra_meta_sig$n_same_sign >= 5, na.rm = TRUE)
+)
+print(table(rra_meta_sig$Direction, rra_meta_sig$n_same_sign))
+write_csv(rra_meta, paste0(outdir, "RRA_meta_DEGs.csv"))
+write_csv(rra_meta_sig, paste0(outdir, "RRA_meta_consensus_signature.csv"))
+
+# signatures compared throughout (Ensembl IDs); RRA_meta at the same size as
+# the other methods (its top numsig genes by RRA Score)
 sig_list_ens <- list(
   Replication = rep_signature$gene,
   RRA = rra_results$gene,
+  RRA_meta = head(rra_meta_sig$gene, numsig),
   Freq = top_freq$gene
 )
 
@@ -832,6 +1021,24 @@ for (plot in hm_list) {
 dev.off()
 }, "validation_anno_by_sig")
 
+# RRA signature genes left out of the RRA-meta signature because their pooled
+# logFC is near zero (the contrasts disagree in direction)
+rra_meta_excluded <- setdiff(rra_results$gene, rra_meta_sig$gene)
+message(
+  "RRA signature genes excluded by the meta logFC threshold: ",
+  length(rra_meta_excluded), " of ", nrow(rra_results)
+)
+if (any(valid_degs_wide$gene %in% rra_meta_excluded)) {
+  safely_plot({
+    pdf(paste0(outdir, "heatmap_rra_meta_excluded.pdf"), width = 10, height = 18)
+    draw(heatmap_by_method(
+      valid_degs_wide, rra_meta_excluded, pathways_wide,
+      title = "RRA Genes Excluded by Meta logFC Threshold"
+    ))
+    dev.off()
+  }, "rra_meta_excluded")
+}
+
 
 ### heatmaps annotated by replication status ###
 status_colors <- c(
@@ -1025,20 +1232,21 @@ precision_ci <- function(sig_genes, true_genes) {
 }
 
 # recall and F1 scale with signature size, so compare signatures at matched N
-# (the number of replicated genes): RRA and Freq are cut to their top N. With
-# no replicated genes there is nothing to match, so RRA and Freq are compared
-# at their full size and the empty Replication signature is left out.
+# (the number of replicated genes): RRA, RRA_meta and Freq are cut to their top
+# N. With no replicated genes there is nothing to match, so they are compared
+# at their full size (numsig) and the empty Replication signature is left out.
 n_match <- nrow(rep_signature)
 if (n_match == 0) {
   n_match <- numsig
   message(
-    "No replicated genes: comparing RRA and Freq at their full size (",
+    "No replicated genes: comparing RRA, RRA_meta and Freq at full size (",
     numsig, " genes)"
   )
 }
 sig_list_sym <- list(
   Replication = rep_signature$gene_name,
   RRA = head(rra_results$gene_name, n_match),
+  RRA_meta = head(rra_meta_sig$gene_name, n_match),
   Freq = head(top_freq$gene_name, n_match)
 ) %>%
   map(~ intersect(unique(na.omit(.x)), background_g)) %>%
@@ -1090,16 +1298,23 @@ message(
 
 ###### SIGNATURE DIAGNOSTICS ######
 ### forest plots of per-contrast logFC for key genes ###
-# every contrast's logFC +/- 95% CI; the two contrasts used in the replication
-# test are highlighted and the fixed-effect pooled estimate is the diamond
+# every contrast's logFC +/- 95% CI, marked by role (the replication test pair,
+# the meta-analysis inputs, other contrasts), with two pooled estimates as
+# diamonds: the fixed-effect replication pair and the meta-analysis
 forest_genes <- unique(c(
   head(rep_signature$gene_name, 8),
+  head(rra_meta_sig$gene_name, 8),
   "CACNA1D", "ELAVL4", "GRM3", "STMN3", "PCBP4", "EML1", "SOX2", "MYCN",
   "SPON1" # sign-discordant example: down in Cardo d15, up in Shaw NPC_HD
 ))
 
 pooled_role <- paste0(
-  "Pooled (", rep_contrasts[["cardo"]], " + ", rep_contrasts[["shaw"]], ")"
+  "Fixed effect (", rep_contrasts[["cardo"]], " + ", rep_contrasts[["shaw"]], ")"
+)
+meta_role <- paste0("Meta-analysis (", k_meta, " estimates, random effects)")
+forest_roles <- c(
+  "Replication test", "Meta-analysis input", "Other contrast", pooled_role,
+  meta_role
 )
 forest_row_levels <- combined_unfilt %>%
   distinct(dataset, contrast) %>%
@@ -1113,7 +1328,11 @@ forest_rows <- combined_unfilt %>%
   transmute(
     gene, gene_name, dataset, contrast, logFC,
     half_ci = qt(0.975, df_total) * logFC / t,
-    role = if_else(contrast %in% rep_contrasts, "Replication test", "Other contrast")
+    role = case_when(
+      contrast %in% rep_contrasts ~ "Replication test",
+      contrast %in% meta_design$estimate ~ "Meta-analysis input",
+      TRUE ~ "Other contrast"
+    )
   ) %>%
   bind_rows(
     replication %>%
@@ -1122,14 +1341,27 @@ forest_rows <- combined_unfilt %>%
         gene, gene_name, dataset = "pooled", contrast = "Fixed effect",
         logFC = fe_logFC, half_ci = qnorm(0.975) * fe_se,
         role = pooled_role
+      ),
+    meta_stats %>%
+      filter(gene_name %in% forest_genes, meta_model != "failed") %>%
+      transmute(
+        gene, gene_name, dataset = "pooled", contrast = "Meta-analysis",
+        logFC = meta_logFC, half_ci = (meta_ci_ub - meta_ci_lb) / 2,
+        role = meta_role
       )
   ) %>%
   left_join(select(replication, gene, q_rep), by = "gene") %>%
+  left_join(select(meta_stats, gene, I2), by = "gene") %>%
   mutate(
-    panel = paste0(gene_name, "  (q_rep = ", signif(q_rep, 2), ")"),
+    panel = paste0(
+      gene_name, "  (q_rep = ", signif(q_rep, 2), ", I2 = ", round(I2), "%)"
+    ),
+    role = factor(role, levels = forest_roles),
     row = factor(
       paste(dataset, contrast, sep = ": "),
-      levels = rev(c(forest_row_levels, "pooled: Fixed effect"))
+      levels = rev(c(
+        forest_row_levels, "pooled: Fixed effect", "pooled: Meta-analysis"
+      ))
     )
   )
 
@@ -1138,12 +1370,9 @@ p_forest <- ggplot(forest_rows, aes(x = logFC, y = row, colour = role)) +
   geom_errorbar(aes(xmin = logFC - half_ci, xmax = logFC + half_ci),
                 width = 0.25) +
   geom_point(aes(shape = role), size = 2.4) +
-  scale_shape_manual(values = setNames(
-    c(16, 16, 18), c("Replication test", "Other contrast", pooled_role)
-  )) +
+  scale_shape_manual(values = setNames(c(16, 16, 16, 18, 18), forest_roles)) +
   scale_colour_manual(values = setNames(
-    c("black", "grey60", "#4DAF4A"),
-    c("Replication test", "Other contrast", pooled_role)
+    c("black", "#984EA3", "grey60", "#4DAF4A", "#FF7F00"), forest_roles
   )) +
   facet_wrap(~panel, scales = "free_x", ncol = 4) +
   labs(x = "log2 fold change (95% CI)", y = NULL, colour = NULL, shape = NULL) +
@@ -1157,10 +1386,21 @@ ggsave(paste0(outdir, "forest_headline_genes.pdf"), p_forest,
 
 ### module-level tests ###
 # For curated gene modules, how consistently does each contrast move the whole
-# module in the expected direction? The Wilcoxon test (module t vs all other
-# genes' t) ignores inter-gene correlation, so its p-value is optimistic;
-# read it as descriptive.
+# module in the expected direction? limma::cameraPR tests the module's mean t
+# against the other genes' t, allowing for correlation between genes in the
+# module (default inter.gene.cor = 0.01); the earlier Wilcoxon test ignored it.
+# The fate modules test the shared phenotype seen at the program level: loss of
+# forebrain identity, gain of neural crest / sensory-neuron genes. The crest
+# list overlaps the genes that separate Shaw's two NPC culture states
+# (time_course_heterogeneity.R), so for Shaw it is exploratory; for Cardo it is
+# an independent test.
 modules <- list(
+  Forebrain = c(
+    "FOXG1", "EMX1", "EMX2", "LHX2", "EOMES", "SIX3", "OTX1", "NR2F1"
+  ),
+  Neural_crest_sensory = c(
+    "SOX10", "FOXD3", "PRPH", "POU4F1", "ISL1", "NTRK1", "P2RX3", "PRDM12"
+  ),
   G2M_proliferation = c(
     "MKI67", "FOXM1", "CCNB1", "PLK1", "BIRC5", "AURKB", "FAM83D", "TOP2A",
     "CDK1", "CCNA2", "BUB1", "CENPF", "KIF11", "NUSAP1", "UBE2C", "CDC20",
@@ -1179,27 +1419,33 @@ modules <- list(
 # direction each module is expected to move under the hypotheses discussed:
 # cell-cycle exit (down), let-7 derepression (targets down), calcium (up)
 module_expected <- c(
+  Forebrain = -1, Neural_crest_sensory = 1,
   G2M_proliferation = -1, let7_targets = -1, Ltype_Ca_channel = 1
 )
 
-module_tests <- map_df(names(modules), function(m) {
-  combined_unfilt %>%
-    filter(contrast %in% describe_contrasts) %>%
-    group_by(dataset, contrast) %>%
-    summarise(
-      module = m,
-      n_genes = sum(gene_name %in% modules[[m]]),
-      mean_t = mean(t[gene_name %in% modules[[m]]]),
-      frac_expected_dir = mean(
-        sign(t[gene_name %in% modules[[m]]]) == module_expected[[m]]
+module_tests <- combined_unfilt %>%
+  filter(contrast %in% describe_contrasts) %>%
+  group_by(dataset, contrast) %>%
+  group_modify(function(d, key) {
+    st <- setNames(d$t, d$gene_name)
+    idx <- map(modules, ~ which(names(st) %in% .x))
+    cam <- cameraPR(st, idx, sort = FALSE)
+    tibble(
+      module = names(modules),
+      n_genes = lengths(idx),
+      mean_t = map_dbl(idx, ~ mean(st[.x])),
+      frac_expected_dir = map2_dbl(
+        idx, module_expected[names(modules)], ~ mean(sign(st[.x]) == .y)
       ),
-      wilcox_p = wilcox.test(
-        t[gene_name %in% modules[[m]]], t[!gene_name %in% modules[[m]]]
-      )$p.value,
-      .groups = "drop"
+      camera_direction = cam[names(modules), "Direction"],
+      camera_p = cam[names(modules), "PValue"]
     )
-}) %>%
-  mutate(contrast = factor(contrast, levels = describe_contrasts)) %>%
+  }) %>%
+  ungroup() %>%
+  mutate(
+    expected_direction = if_else(module_expected[module] > 0, "Up", "Down"),
+    contrast = factor(contrast, levels = describe_contrasts)
+  ) %>%
   arrange(module, contrast)
 
 print(module_tests, n = Inf)
