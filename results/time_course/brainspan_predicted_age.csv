@@ -17,35 +17,35 @@ cardo,H7DIV34C,d21,KO,SETBP1-KO,63,9,Early_Prenatal
 cardo,KODIV34A,d34,KO,SETBP1-KO,59.5,8.5,Early_Prenatal
 cardo,KODIV34B,d34,KO,SETBP1-KO,59.5,8.5,Early_Prenatal
 cardo,KODIV34C,d34,KO,SETBP1-KO,59.5,8.5,Early_Prenatal
-shaw,SRR28491290,NPC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491291,NPC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491292,NPC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491293,IPSC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491294,IPSC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491295,IPSC,HD,PATH3,63,9,Early_Prenatal
-shaw,SRR28491296,NPC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491297,NPC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491298,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491299,NPC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491300,IPSC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491301,IPSC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491302,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491303,IPSC,HD,PATH2,63,9,Early_Prenatal
-shaw,SRR28491304,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491305,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491306,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491307,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491308,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491309,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491310,NPC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491311,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491312,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491313,IPSC,WT,WT,63,9,Early_Prenatal
-shaw,SRR28491314,NPC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491315,NPC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491316,IPSC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491317,IPSC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491318,NPC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491319,NPC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491320,IPSC,HD,VUS2,63,9,Early_Prenatal
-shaw,SRR28491321,IPSC,HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491290,NPC (d24),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491291,NPC (d24),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491292,NPC (d24),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491293,iPSC (d0),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491294,iPSC (d0),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491295,iPSC (d0),HD,PATH3,63,9,Early_Prenatal
+shaw,SRR28491296,NPC (d24),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491297,NPC (d24),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491298,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491299,NPC (d24),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491300,iPSC (d0),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491301,iPSC (d0),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491302,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491303,iPSC (d0),HD,PATH2,63,9,Early_Prenatal
+shaw,SRR28491304,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491305,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491306,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491307,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491308,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491309,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491310,NPC (d24),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491311,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491312,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491313,iPSC (d0),WT,WT,63,9,Early_Prenatal
+shaw,SRR28491314,NPC (d24),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491315,NPC (d24),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491316,iPSC (d0),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491317,iPSC (d0),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491318,NPC (d24),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491319,NPC (d24),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491320,iPSC (d0),HD,VUS2,63,9,Early_Prenatal
+shaw,SRR28491321,iPSC (d0),HD,VUS2,63,9,Early_Prenatal
