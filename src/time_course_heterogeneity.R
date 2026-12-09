@@ -4,14 +4,14 @@
 # iPSC and NPC stages).
 #
 # A. Marker modules per library across stages (neuronal check, Cardo vs Shaw)
-# A2. Shaw NPC culture state: crest/sensory-like vs forebrain cultures, how it
-#    relates to genotype, and a sensitivity refit of the per-line contrasts
 # B. Cardo label audit: the labels in use (corrected in 05) vs the GEO-deposited
 #    labels and single swaps (genotype fingerprint, maturation order)
 # C. BrainSpan staging (which developmental window each library resembles)
 # D. Heterogeneity between HD contrasts
 # E. Composition sensitivity: how much of each HD effect is a shift along the
 #    differentiation axis, and which replicated genes survive removing it
+# F. Shaw NPC culture state: crest/sensory-like vs forebrain cultures, how it
+#    relates to genotype, and a sensitivity refit of the per-line contrasts
 #
 # Run after 05 (Cardo technical replicates collapsed, labels corrected), 08
 # and 10. Not yet numbered:
@@ -209,8 +209,7 @@ fits <- imap(datasets, ~ fit_dataset(.x, contrast_defs[[.y]]))
 stats <- imap_dfr(fits, ~ contrast_table(.x$fit, datasets[[.y]]$gene_names) %>%
   mutate(dataset = .y))
 
-# the refit must reproduce 08's HD contrasts (catches a stale 08 run, e.g.
-# 08 not rerun after 05 collapsed Cardo's technical replicates)
+# the refit must reproduce 08's HD contrasts
 dea_check <- imap_dfr(datasets, function(d, name) {
   cons <- setdiff(names(contrast_defs[[name]]), axis_contrast[[name]])
   read_csv(file.path(resdir, "dea", name, "unfiltered_degs.csv"),
@@ -408,162 +407,6 @@ ht_markers <- Heatmap(
 pdf(paste0(outdir, "marker_genes_heatmap.pdf"), width = 11, height = 10)
 draw(ht_markers)
 dev.off()
-
-###### A2. SHAW NPC CULTURE STATE ######
-message("A2. Shaw NPC culture state...")
-# Shaw Day 24 NPC cultures fall into two states that genotype does not
-# separate: crest / sensory-like (SOX10, PRPH, POU4F1, ISL1 high, FOXG1 low)
-# and forebrain (FOXG1, EOMES high). WT biological replicate 6 (GSM8174185 Day 0
-# and GSM8174189 Day 24, deposited inside the PATH2 block on GEO, so most likely
-# differentiated alongside PATH2) is the one crest-state WT culture. The state
-# is scored per library, compared with genotype, and the per-line NPC
-# contrasts are refitted four ways as a sensitivity check (the primary results
-# stay unadjusted, with every sample).
-shaw <- datasets$shaw
-shaw_lc <- logcpm$shaw
-module_mean <- function(lc, genes) {
-  colMeans(lc[ids_for("shaw", genes), , drop = FALSE])
-}
-state_tbl <- shaw$meta %>%
-  select(any_of(c("run", "library", "Sample.Name", "geo_title", "biol_rep",
-                  "variant", "group", "stage", "cells"))) %>%
-  filter(as.character(cells) == "NPC") %>%
-  mutate(
-    # replicate label for the plot (GEO titles via --shaw_titles, else run)
-    rep_label = if ("biol_rep" %in% names(.)) paste0("rep ", biol_rep) else run,
-    crest_score = module_mean(shaw_lc, modules$Neural_crest_sensory)[library],
-    forebrain_score = module_mean(shaw_lc, modules$Dorsal_forebrain)[library],
-    state_score = crest_score - forebrain_score
-  )
-# the two states are well separated: split at the largest gap in the score
-ord <- sort(state_tbl$state_score)
-gap_at <- which.max(diff(ord))
-state_cut <- mean(ord[gap_at + 0:1])
-state_tbl <- state_tbl %>%
-  mutate(state = if_else(state_score > state_cut, "crest/sensory", "forebrain"))
-message(
-  "State split at ", round(state_cut, 2), " (gap ", round(diff(ord)[gap_at], 2),
-  " vs median gap ", round(median(diff(ord)), 2), ")"
-)
-
-# PC1 of the NPC libraries (top 2,000 variable genes), oriented so that
-# positive = crest/sensory
-npc_lc <- shaw_lc[, state_tbl$library]
-npc_lc <- npc_lc[order(apply(npc_lc, 1, var), decreasing = TRUE)[1:2000], ]
-npc_pca <- prcomp(t(npc_lc - rowMeans(npc_lc)))
-pc1 <- npc_pca$x[, 1]
-pc1_sign <- sign(cor(pc1, state_tbl$state_score))
-state_tbl$PC1 <- pc1_sign * pc1
-pc1_var <- round(100 * npc_pca$sdev[1]^2 / sum(npc_pca$sdev^2), 1)
-pc1_loadings <- tibble(
-  gene = rownames(npc_lc),
-  gene_name = unname(shaw$gene_names[rownames(npc_lc)]),
-  loading = pc1_sign * npc_pca$rotation[, 1]
-) %>%
-  arrange(desc(loading))
-write_csv(
-  bind_rows(head(pc1_loadings, 50), tail(pc1_loadings, 50)),
-  paste0(outdir, "shaw_npc_pc1_loadings.csv")
-)
-message(
-  "Shaw NPC PC1: ", pc1_var, "% of variance | r with state score = ",
-  round(cor(state_tbl$PC1, state_tbl$state_score), 2),
-  "\n  crest side: ", paste(head(pc1_loadings$gene_name, 12), collapse = " "),
-  "\n  forebrain side: ", paste(rev(tail(pc1_loadings$gene_name, 12)), collapse = " ") # nolint
-)
-write_csv(state_tbl, paste0(outdir, "shaw_npc_culture_state.csv"))
-
-state_by_line <- state_tbl %>% count(variant, state) %>%
-  pivot_wider(names_from = state, values_from = n, values_fill = 0)
-print(state_by_line)
-state_fisher <- fisher.test(table(state_tbl$group, state_tbl$state))
-message(
-  "Culture state vs genotype (HD vs WT), Fisher p = ",
-  signif(state_fisher$p.value, 2), " (descriptive: n = ", nrow(state_tbl), ")"
-)
-
-p_state <- ggplot(state_tbl, aes(forebrain_score, crest_score, colour = variant)) +
-  geom_point(aes(shape = state), size = 3) +
-  geom_text(
-    aes(label = rep_label),
-    nudge_y = 0.25, size = 3, show.legend = FALSE
-  ) +
-  scale_colour_manual(values = c(
-    WT = "#4D4D4D", PATH2 = "#E66101", PATH3 = "#5E3C99", VUS2 = "#1B9E77"
-  )) +
-  labs(
-    x = "Forebrain score (mean log2 CPM: FOXG1, EMX2, LHX2, OTX2)",
-    y = "Crest / sensory score (mean log2 CPM)",
-    colour = "Line", shape = "State",
-    title = "Shaw Day 24 NPC cultures: two culture states",
-    subtitle = paste0(
-      "PC1 of the NPC libraries (", pc1_var, "% of variance) tracks the same split" # nolint
-    )
-  ) +
-  theme_bw(base_size = 11)
-ggsave(paste0(outdir, "shaw_npc_culture_state.png"), p_state,
-  width = 7, height = 5.5, dpi = 300
-)
-ggsave(paste0(outdir, "shaw_npc_culture_state.pdf"), p_state, width = 7, height = 5.5) # nolint
-
-# sensitivity refits of the per-line NPC contrasts
-line_cons <- contrast_defs$shaw[c("VUSvsWT", "PATH2vsWT", "PATH3vsWT", "NPC_HD")]
-subset_dataset <- function(d, keep) {
-  d$counts <- d$counts[, keep]
-  d$meta <- d$meta[keep, ]
-  d
-}
-# state as an NPC-only covariate (centred over the NPC libraries; 0 at Day 0
-# so iPSC libraries still inform the residual variance)
-state_cov <- setNames(rep(0, nrow(shaw$meta)), shaw$meta$library)
-state_cov[state_tbl$library] <- state_tbl$state_score - mean(state_tbl$state_score)
-wt6 <- shaw$meta$Sample.Name %in% c("GSM8174185", "GSM8174189")
-wt6_labels <- if_else(wt6, paste0(shaw$meta$sample, "6"), shaw$meta$sample)
-sens_fits <- list(
-  unadjusted = fits$shaw$fit,
-  state_covariate = fit_dataset(
-    shaw, line_cons, covariates = cbind(state_npc = state_cov)
-  )$fit,
-  drop_WT_rep6 = fit_dataset(subset_dataset(shaw, !wt6), line_cons)$fit,
-  WT_rep6_own_group = fit_dataset(
-    shaw, c(line_cons[c("VUSvsWT", "PATH2vsWT", "PATH3vsWT")],
-      PATH2vsWT6 = "NPC_PATH2 - NPC_WT6", WT6vsWT = "NPC_WT6 - NPC_WT"
-    ),
-    sample_labels = wt6_labels
-  )$fit
-)
-cardo_lfc <- stats %>%
-  filter(dataset == "cardo", contrast %in% c("KOvsWT_NPC", "KOvsWT_15", "KOvsWT_21")) %>% # nolint
-  select(gene, contrast, logFC) %>%
-  pivot_wider(names_from = contrast, values_from = logFC)
-sens_summary <- imap_dfr(sens_fits, function(f, nm) {
-  cons <- intersect(colnames(f$coefficients), c(names(line_cons), "PATH2vsWT6", "WT6vsWT")) # nolint
-  cl <- cardo_lfc[match(rownames(f$coefficients), cardo_lfc$gene), ]
-  map_dfr(cons, function(cn) {
-    tibble(
-      fit = nm, contrast = cn,
-      n_deg_q05 = sum(p.adjust(f$p.value[, cn], "BH") < 0.05),
-      rho_cardo_NPC = cor(f$coefficients[, cn], cl$KOvsWT_NPC, method = "spearman", use = "complete.obs"), # nolint
-      rho_cardo_15 = cor(f$coefficients[, cn], cl$KOvsWT_15, method = "spearman", use = "complete.obs"), # nolint
-      rho_cardo_21 = cor(f$coefficients[, cn], cl$KOvsWT_21, method = "spearman", use = "complete.obs") # nolint
-    )
-  })
-})
-print(sens_summary, n = Inf)
-write_csv(sens_summary, paste0(outdir, "shaw_state_sensitivity.csv"))
-# line-to-line correlation of the per-line contrasts, against the correlation
-# expected from the shared WT group alone (limma's design)
-line_pairs <- combn(c("VUSvsWT", "PATH2vsWT", "PATH3vsWT"), 2, simplify = FALSE)
-line_rho <- imap_dfr(sens_fits, function(f, nm) {
-  null_r <- cov2cor(f$cov.coefficients)
-  map_dfr(line_pairs, ~ tibble(
-    fit = nm, contrast_a = .x[1], contrast_b = .x[2],
-    spearman_rho = cor(f$coefficients[, .x[1]], f$coefficients[, .x[2]], method = "spearman"), # nolint
-    shared_wt_null_r = null_r[.x[1], .x[2]]
-  ))
-})
-print(line_rho, n = Inf)
-write_csv(line_rho, paste0(outdir, "shaw_state_line_rho.csv"))
 
 ###### B. CARDO LABEL AUDIT ######
 message("B. Cardo label audit...")
@@ -794,6 +637,9 @@ draw(Heatmap(t(scale(t(v_cardo[top_var, ]))),
 dev.off()
 
 ###### C. BRAINSPAN STAGING ######
+shaw <- datasets$shaw
+shaw_lc <- logcpm$shaw
+
 bs_dir <- file.path(datadir, "brainspan")
 bs_files <- file.path(
   bs_dir, c("expression_matrix.csv", "rows_metadata.csv", "columns_metadata.csv")
@@ -1165,6 +1011,161 @@ p_comp <- ggplot(scatter_dat, aes(axis, logFC)) +
 ggsave(paste0(outdir, "composition_axis_scatter.png"), p_comp,
   width = 9, height = 4.5, dpi = 300
 )
+
+###### F. SHAW NPC CULTURE STATE ######
+message("F. Shaw NPC culture state...")
+# Shaw Day 24 NPC cultures fall into two states that genotype does not
+# separate: crest / sensory-like (SOX10, PRPH, POU4F1, ISL1 high, FOXG1 low)
+# and forebrain (FOXG1, EOMES high). WT biological replicate 6 (GSM8174185 Day 0
+# and GSM8174189 Day 24, deposited inside the PATH2 block on GEO, so most likely
+# differentiated alongside PATH2) is the one crest-state WT culture. The state
+# is scored per library, compared with genotype, and the per-line NPC
+# contrasts are refitted four ways as a sensitivity check (the primary results
+# stay unadjusted, with every sample).
+module_mean <- function(lc, genes) {
+  colMeans(lc[ids_for("shaw", genes), , drop = FALSE])
+}
+state_tbl <- shaw$meta %>%
+  select(any_of(c("run", "library", "Sample.Name", "geo_title", "biol_rep",
+                  "variant", "group", "stage", "cells"))) %>%
+  filter(as.character(cells) == "NPC") %>%
+  mutate(
+    # replicate label for the plot (GEO titles via --shaw_titles, else run)
+    rep_label = if ("biol_rep" %in% names(.)) paste0("rep ", biol_rep) else run,
+    crest_score = module_mean(shaw_lc, modules$Neural_crest_sensory)[library],
+    forebrain_score = module_mean(shaw_lc, modules$Dorsal_forebrain)[library],
+    state_score = crest_score - forebrain_score
+  )
+# the two states are well separated: split at the largest gap in the score
+ord <- sort(state_tbl$state_score)
+gap_at <- which.max(diff(ord))
+state_cut <- mean(ord[gap_at + 0:1])
+state_tbl <- state_tbl %>%
+  mutate(state = if_else(state_score > state_cut, "crest/sensory", "forebrain"))
+message(
+  "State split at ", round(state_cut, 2), " (gap ", round(diff(ord)[gap_at], 2),
+  " vs median gap ", round(median(diff(ord)), 2), ")"
+)
+
+# PC1 of the NPC libraries (top 2,000 variable genes), oriented so that
+# positive = crest/sensory
+npc_lc <- shaw_lc[, state_tbl$library]
+npc_lc <- npc_lc[order(apply(npc_lc, 1, var), decreasing = TRUE)[1:2000], ]
+npc_pca <- prcomp(t(npc_lc - rowMeans(npc_lc)))
+pc1 <- npc_pca$x[, 1]
+pc1_sign <- sign(cor(pc1, state_tbl$state_score))
+state_tbl$PC1 <- pc1_sign * pc1
+pc1_var <- round(100 * npc_pca$sdev[1]^2 / sum(npc_pca$sdev^2), 1)
+pc1_loadings <- tibble(
+  gene = rownames(npc_lc),
+  gene_name = unname(shaw$gene_names[rownames(npc_lc)]),
+  loading = pc1_sign * npc_pca$rotation[, 1]
+) %>%
+  arrange(desc(loading))
+write_csv(
+  bind_rows(head(pc1_loadings, 50), tail(pc1_loadings, 50)),
+  paste0(outdir, "shaw_npc_pc1_loadings.csv")
+)
+message(
+  "Shaw NPC PC1: ", pc1_var, "% of variance | r with state score = ",
+  round(cor(state_tbl$PC1, state_tbl$state_score), 2),
+  "\n  crest side: ", paste(head(pc1_loadings$gene_name, 12), collapse = " "),
+  "\n  forebrain side: ", paste(rev(tail(pc1_loadings$gene_name, 12)), collapse = " ") # nolint
+)
+write_csv(state_tbl, paste0(outdir, "shaw_npc_culture_state.csv"))
+
+state_by_line <- state_tbl %>% count(variant, state) %>%
+  pivot_wider(names_from = state, values_from = n, values_fill = 0)
+print(state_by_line)
+state_fisher <- fisher.test(table(state_tbl$group, state_tbl$state))
+message(
+  "Culture state vs genotype (HD vs WT), Fisher p = ",
+  signif(state_fisher$p.value, 2), " (descriptive: n = ", nrow(state_tbl), ")"
+)
+
+p_state <- ggplot(state_tbl, aes(forebrain_score, crest_score, colour = variant)) +
+  geom_point(aes(shape = state), size = 3) +
+  geom_text(
+    aes(label = rep_label),
+    nudge_y = 0.25, size = 3, show.legend = FALSE
+  ) +
+  scale_colour_manual(values = c(
+    WT = "#4D4D4D", PATH2 = "#E66101", PATH3 = "#5E3C99", VUS2 = "#1B9E77"
+  )) +
+  labs(
+    x = "Forebrain score (mean log2 CPM: FOXG1, EMX2, LHX2, OTX2)",
+    y = "Crest / sensory score (mean log2 CPM)",
+    colour = "Line", shape = "State",
+    title = "Shaw Day 24 NPC cultures: two culture states",
+    subtitle = paste0(
+      "PC1 of the NPC libraries (", pc1_var, "% of variance) tracks the same split" # nolint
+    )
+  ) +
+  theme_bw(base_size = 11)
+ggsave(paste0(outdir, "shaw_npc_culture_state.png"), p_state,
+  width = 7, height = 5.5, dpi = 300
+)
+ggsave(paste0(outdir, "shaw_npc_culture_state.pdf"), p_state, width = 7, height = 5.5) # nolint
+
+# sensitivity refits of the per-line NPC contrasts
+line_cons <- contrast_defs$shaw[c("VUSvsWT", "PATH2vsWT", "PATH3vsWT", "NPC_HD")]
+subset_dataset <- function(d, keep) {
+  d$counts <- d$counts[, keep]
+  d$meta <- d$meta[keep, ]
+  d
+}
+# state as an NPC-only covariate (centred over the NPC libraries; 0 at Day 0
+# so iPSC libraries still inform the residual variance)
+state_cov <- setNames(rep(0, nrow(shaw$meta)), shaw$meta$library)
+state_cov[state_tbl$library] <- state_tbl$state_score - mean(state_tbl$state_score)
+wt6 <- shaw$meta$Sample.Name %in% c("GSM8174185", "GSM8174189")
+wt6_labels <- if_else(wt6, paste0(shaw$meta$sample, "6"), shaw$meta$sample)
+sens_fits <- list(
+  unadjusted = fits$shaw$fit,
+  state_covariate = fit_dataset(
+    shaw, line_cons, covariates = cbind(state_npc = state_cov)
+  )$fit,
+  drop_WT_rep6 = fit_dataset(subset_dataset(shaw, !wt6), line_cons)$fit,
+  WT_rep6_own_group = fit_dataset(
+    shaw, c(line_cons[c("VUSvsWT", "PATH2vsWT", "PATH3vsWT")],
+      PATH2vsWT6 = "NPC_PATH2 - NPC_WT6", WT6vsWT = "NPC_WT6 - NPC_WT"
+    ),
+    sample_labels = wt6_labels
+  )$fit
+)
+cardo_lfc <- stats %>%
+  filter(dataset == "cardo", contrast %in% c("KOvsWT_NPC", "KOvsWT_15", "KOvsWT_21")) %>% # nolint
+  select(gene, contrast, logFC) %>%
+  pivot_wider(names_from = contrast, values_from = logFC)
+sens_summary <- imap_dfr(sens_fits, function(f, nm) {
+  cons <- intersect(colnames(f$coefficients), c(names(line_cons), "PATH2vsWT6", "WT6vsWT")) # nolint
+  cl <- cardo_lfc[match(rownames(f$coefficients), cardo_lfc$gene), ]
+  map_dfr(cons, function(cn) {
+    tibble(
+      fit = nm, contrast = cn,
+      n_deg_q05 = sum(p.adjust(f$p.value[, cn], "BH") < 0.05),
+      rho_cardo_NPC = cor(f$coefficients[, cn], cl$KOvsWT_NPC, method = "spearman", use = "complete.obs"), # nolint
+      rho_cardo_15 = cor(f$coefficients[, cn], cl$KOvsWT_15, method = "spearman", use = "complete.obs"), # nolint
+      rho_cardo_21 = cor(f$coefficients[, cn], cl$KOvsWT_21, method = "spearman", use = "complete.obs") # nolint
+    )
+  })
+})
+print(sens_summary, n = Inf)
+write_csv(sens_summary, paste0(outdir, "shaw_state_sensitivity.csv"))
+# line-to-line correlation of the per-line contrasts, against the correlation
+# expected from the shared WT group alone (limma's design)
+line_pairs <- combn(c("VUSvsWT", "PATH2vsWT", "PATH3vsWT"), 2, simplify = FALSE)
+line_rho <- imap_dfr(sens_fits, function(f, nm) {
+  null_r <- cov2cor(f$cov.coefficients)
+  map_dfr(line_pairs, ~ tibble(
+    fit = nm, contrast_a = .x[1], contrast_b = .x[2],
+    spearman_rho = cor(f$coefficients[, .x[1]], f$coefficients[, .x[2]], method = "spearman"), # nolint
+    shared_wt_null_r = null_r[.x[1], .x[2]]
+  ))
+})
+print(line_rho, n = Inf)
+write_csv(line_rho, paste0(outdir, "shaw_state_line_rho.csv"))
+
 
 #### END ####
 fptm <- proc.time()
