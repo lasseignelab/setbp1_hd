@@ -4,8 +4,9 @@
 # iPSC and NPC stages).
 #
 # A. Marker modules per library across stages (neuronal check, Cardo vs Shaw)
-# B. Cardo label audit: the labels in use (corrected in 05) vs the GEO-deposited
-#    labels and single swaps (genotype fingerprint, maturation order)
+# B. Cardo label audit: the labels in use (corrected in 05) vs all 36
+#    block-to-day labellings and the GEO-deposited labels (block LOO, genotype
+#    pairing, exact maturation-order test)
 # C. BrainSpan staging (which developmental window each library resembles)
 # D. Heterogeneity between HD contrasts
 # E. Composition sensitivity: how much of each HD effect is a shift along the
@@ -410,20 +411,40 @@ dev.off()
 
 ###### B. CARDO LABEL AUDIT ######
 message("B. Cardo label audit...")
-# Isogenic KO vs WT should differ by a stable "genotype fingerprint" (clonal
-# and KO-driven genes) at every day. Define it from two days, test the third.
-# The labels in use come from 05: GSE180185 is deposited day-major but the
-# data are genotype-major, so 05 corrects genotype (5-bp deletions at the
-# SETBP1 exon 4 KO edit site, setbp1_locus_genotype.sh) and day (maturation
-# order within each genotype)
-# from doc/cardo_label_correction.csv. The audit checks the labels in use
-# against the GEO-deposited labels and against every single swap of them.
+# GSE180185 is deposited day-major but the data are genotype-major, so 05
+# corrects genotype and day from doc/cardo_label_correction.csv. The
+# correction moves whole groups of 3 replicates (A/B/C): the 6 GEO groups are
+# the same 6 triplets as the corrected groups, renamed. The audit therefore
+# works on those 6 blocks and splits the evidence into four parts:
+#  1. blocks: each library's nearest block centroid with the library left out
+#     (LOO). This checks that the triplets are coherent units; it cannot rank
+#     labellings, because every labelling here keeps the same triplets.
+#  2. genotype: 5-bp deletion reads at the SETBP1 exon 4 KO edit site
+#     (setbp1_locus_genotype.sh) put the KO edit in s10-s18 only. Genotype is
+#     fixed from those reads here.
+#  3. pairing: which KO block shares a day with which WT block. Leave-one-day-
+#     out genotype fingerprint: KO-vs-WT genes from two days, sign agreement on
+#     the third. Reordering both genotypes' days the same way keeps the
+#     pairing, so it scores the same: this criterion cannot see time's
+#     direction.
+#  4. direction of time: prior marker sets (not derived from Cardo) must rise
+#     (Pan_neuronal) or fall (Pluripotent) with day within each genotype.
+#     Exact Jonckheere-Terpstra test over all 1,680 ways to split a genotype's
+#     9 libraries into three days of 3.
+# All 36 block-to-day labellings (3! orders per genotype) are refit and
+# scored, with the GEO-deposited labels as a reference. 05 set the days from
+# maturation order, so read part 4 as confirming the deposit-order
+# prediction: the edit-site reads show the files are genotype-major
+# (s1-s9 WT, s10-s18 KO), and file position within each block then predicts
+# d15 < d21 < d34 before any marker is looked at.
 
 cardo <- datasets$cardo
 cardo_meta <- cardo$meta
-neuronal_score <- module_scores %>%
-  filter(dataset == "cardo", module == "Pan_neuronal") %>%
-  select(library, neuronal = score)
+days <- c(15, 21, 34)
+geo_labels <- cardo_meta$geo_sample
+cardo_stats <- stats %>% filter(dataset == "cardo")
+v_cardo <- fits$cardo$v$E
+lc_cardo <- logcpm$cardo[, cardo_meta$library]
 
 kowt <- function(fit_stats, day) {
   fit_stats %>% filter(contrast == paste0("KOvsWT_", day)) %>%
@@ -438,33 +459,203 @@ fingerprint <- function(fit_stats, train_days, thr = 2) {
     ) %>%
     transmute(gene, direction = sign(logFC_a))
 }
-days <- c(15, 21, 34)
 
-swap <- function(x, a, b) case_when(x == a ~ b, x == b ~ a, TRUE ~ x)
-scenarios <- list(
-  as_labelled = identity,
-  swap_genotype_d21 = function(s) swap(s, "WT_21", "SETBP1_KO_21"),
-  swap_genotype_d15 = function(s) swap(s, "WT_15", "SETBP1_KO_15"),
-  swap_genotype_d34 = function(s) swap(s, "WT_34", "SETBP1_KO_34"),
-  swap_days_WT_21_34 = function(s) swap(s, "WT_21", "WT_34"),
-  swap_days_KO_21_34 = function(s) swap(s, "SETBP1_KO_21", "SETBP1_KO_34"),
-  swap_days_WT_15_21 = function(s) swap(s, "WT_15", "WT_21"),
-  swap_days_KO_15_21 = function(s) swap(s, "SETBP1_KO_15", "SETBP1_KO_21")
+# 1. blocks: GEO groups must be the same triplets as the groups in use
+block_map <- table(in_use = cardo_meta$sample, geo = geo_labels)
+if (any(rowSums(block_map > 0) != 1) || any(colSums(block_map > 0) != 1)) {
+  warning("GEO groups are not a renaming of the groups in use: the block-level audit assumes they are") # nolint
+}
+top_var_lib <- names(sort(apply(lc_cardo, 1, var), decreasing = TRUE))[1:2000]
+x_blk <- lc_cardo[top_var_lib, ]
+block_loo <- map_dfr(seq_len(ncol(x_blk)), function(i) {
+  others <- seq_len(ncol(x_blk))[-i]
+  cent <- sapply(
+    split(others, cardo_meta$sample[others]),
+    function(j) rowMeans(x_blk[, j, drop = FALSE])
+  )
+  r <- sort(cor(x_blk[, i], cent)[1, ], decreasing = TRUE)
+  tibble(
+    library = cardo_meta$library[i], block = cardo_meta$sample[i],
+    geo_label = geo_labels[i], nearest_block = names(r)[1],
+    r_own_block = unname(r[cardo_meta$sample[i]]),
+    r_best_other = unname(max(r[names(r) != cardo_meta$sample[i]]))
+  )
+}) %>%
+  mutate(correct = nearest_block == block)
+write_csv(block_loo, paste0(outdir, "label_audit_blocks.csv"))
+message(
+  "Label audit, blocks: ", sum(block_loo$correct), "/", nrow(block_loo),
+  " libraries nearest their own triplet with themselves left out (top 2,000 ",
+  "variable genes; median r own ", round(median(block_loo$r_own_block), 3),
+  " vs best other ", round(median(block_loo$r_best_other), 3), ")"
 )
-geo_labels <- cardo_meta$geo_sample
-if (any(geo_labels != cardo_meta$sample)) {
-  scenarios <- c(
-    scenarios[1], list(geo_deposited = function(s) geo_labels), scenarios[-1]
+
+# 4. exact Jonckheere-Terpstra: all 1,680 splits of 9 libraries into 3 x 3
+splits_9 <- local({
+  out <- list()
+  a_sets <- combn(9, 3)
+  for (i in seq_len(ncol(a_sets))) {
+    rest <- setdiff(1:9, a_sets[, i])
+    b_sets <- combn(rest, 3)
+    for (k in seq_len(ncol(b_sets))) {
+      g <- rep(3L, 9)
+      g[a_sets[, i]] <- 1L
+      g[b_sets[, k]] <- 2L
+      out[[length(out) + 1]] <- g
+    }
+  }
+  do.call(rbind, out)
+})
+jt_stat <- function(x, g) {
+  sum(outer(x[g == 1], x[g == 2], "<")) +
+    sum(outer(x[g == 1], x[g == 3], "<")) +
+    sum(outer(x[g == 2], x[g == 3], "<"))
+}
+# statistic (0-27 pairs in day order) and exact one-sided p for increasing x
+jt_exact <- function(x, day) {
+  g <- match(day, days)
+  if (length(x) != 9 || any(tabulate(g, 3) != 3)) {
+    return(c(jt = NA_real_, p = NA_real_))
+  }
+  obs <- jt_stat(x, g)
+  null <- apply(splits_9, 1, function(gg) jt_stat(x, gg))
+  c(jt = obs, p = mean(null >= obs))
+}
+maturation <- module_scores %>%
+  filter(
+    dataset == "cardo", module %in% c("Pan_neuronal", "Pluripotent"),
+    scale == "mean log2 CPM"
+  ) %>%
+  select(library, module, score) %>%
+  pivot_wider(names_from = module, values_from = score)
+maturation <- maturation[match(cardo_meta$library, maturation$library), ]
+
+# every labelling refit and scored on pairing, cross-day agreement and order
+score_labelling <- function(labels) {
+  genotype <- if_else(str_detect(labels, "KO"), "KO", "WT")
+  day <- as.integer(str_extract(labels, "\\d+$"))
+  fit <- fit_dataset(cardo, contrast_defs$cardo, sample_labels = labels)
+  st <- contrast_table(fit$fit, cardo$gene_names)
+  lodo <- map_dfr(days, function(h) {
+    fp <- fingerprint(st, setdiff(days, h))
+    held <- kowt(st, h) %>% inner_join(fp, by = "gene")
+    tibble(day = h, n = nrow(fp), agree = mean(sign(held$logFC) == held$direction))
+  })
+  wide <- st %>%
+    filter(contrast %in% paste0("KOvsWT_", days)) %>%
+    select(gene, contrast, logFC) %>%
+    pivot_wider(names_from = contrast, values_from = logFC)
+  sp <- function(a, b) cor(wide[[a]], wide[[b]], method = "spearman")
+  order_tests <- map_dfr(c("WT", "KO"), function(gt) {
+    in_gt <- genotype == gt
+    neu <- jt_exact(maturation$Pan_neuronal[in_gt], day[in_gt])
+    plu <- jt_exact(-maturation$Pluripotent[in_gt], day[in_gt])
+    tibble(
+      genotype = gt, jt_neuronal = neu[["jt"]], p_neuronal = neu[["p"]],
+      jt_pluripotent = plu[["jt"]], p_pluripotent = plu[["p"]]
+    )
+  })
+  ot <- function(gt, col) order_tests[[col]][order_tests$genotype == gt]
+  tibble(
+    lodo_agreement_mean = mean(lodo$agree),
+    lodo_agreement_min = min(lodo$agree),
+    lodo_agreement_d15 = lodo$agree[lodo$day == 15],
+    lodo_agreement_d21 = lodo$agree[lodo$day == 21],
+    lodo_agreement_d34 = lodo$agree[lodo$day == 34],
+    rho_d15_d21 = sp("KOvsWT_15", "KOvsWT_21"),
+    rho_d21_d34 = sp("KOvsWT_21", "KOvsWT_34"),
+    rho_d15_d34 = sp("KOvsWT_15", "KOvsWT_34"),
+    jt_neuronal_WT = ot("WT", "jt_neuronal"), p_neuronal_WT = ot("WT", "p_neuronal"), # nolint
+    jt_neuronal_KO = ot("KO", "jt_neuronal"), p_neuronal_KO = ot("KO", "p_neuronal"), # nolint
+    jt_pluripotent_WT = ot("WT", "jt_pluripotent"), p_pluripotent_WT = ot("WT", "p_pluripotent"), # nolint
+    jt_pluripotent_KO = ot("KO", "jt_pluripotent"), p_pluripotent_KO = ot("KO", "p_pluripotent"), # nolint
+    # share of the 4 x 27 within-genotype library pairs in day order
+    maturation_order = (jt_neuronal_WT + jt_neuronal_KO + jt_pluripotent_WT +
+      jt_pluripotent_KO) / 108
   )
 }
+day_orders <- list(
+  c(15, 21, 34), c(15, 34, 21), c(21, 15, 34),
+  c(21, 34, 15), c(34, 15, 21), c(34, 21, 15)
+)
+in_use_blocks <- list(
+  WT = paste0("WT_", days), KO = paste0("SETBP1_KO_", days)
+)
+labellings <- expand_grid(wt = seq_along(day_orders), ko = seq_along(day_orders)) %>% # nolint
+  mutate(
+    labelling = paste0(
+      "WT ", map_chr(wt, ~ paste(day_orders[[.x]], collapse = "-")),
+      " | KO ", map_chr(ko, ~ paste(day_orders[[.x]], collapse = "-"))
+    ),
+    # same reordering in both genotypes keeps which KO block meets which WT
+    # block, so the pairing (and the genotype fingerprint) is unchanged
+    category = case_when(
+      wt == 1 & ko == 1 ~ "In use",
+      wt == ko ~ "Same pairing, days reordered",
+      TRUE ~ "Different pairing"
+    ),
+    labels = map2(wt, ko, function(w, k) {
+      new_day <- c(
+        setNames(day_orders[[w]], in_use_blocks$WT),
+        setNames(day_orders[[k]], in_use_blocks$KO)
+      )[cardo_meta$sample]
+      paste0(if_else(str_detect(cardo_meta$sample, "KO"), "SETBP1_KO_", "WT_"), new_day) # nolint
+    })
+  )
+if (any(geo_labels != cardo_meta$sample)) {
+  labellings <- bind_rows(labellings, tibble(
+    labelling = "GEO deposited", category = "GEO deposited",
+    labels = list(geo_labels)
+  ))
+}
+message("Scoring ", nrow(labellings), " labellings (refit each)...")
+labelling_scores <- labellings %>%
+  mutate(scores = map(labels, score_labelling)) %>%
+  select(labelling, category, scores) %>%
+  unnest(scores) %>%
+  arrange(desc(lodo_agreement_mean), desc(maturation_order)) %>%
+  mutate(
+    rank_pairing = rank(-round(lodo_agreement_mean, 10), ties.method = "min"),
+    rank_order = rank(-maturation_order, ties.method = "min"),
+    rank_overall = row_number()
+  )
+print(
+  labelling_scores %>%
+    select(labelling, category, lodo_agreement_mean, maturation_order,
+           rank_pairing, rank_order),
+  n = Inf
+)
+write_csv(labelling_scores, paste0(outdir, "label_audit_labellings.csv"))
 
-cardo_stats <- stats %>% filter(dataset == "cardo")
-v_cardo <- fits$cardo$v$E
+in_use <- labelling_scores %>% filter(category == "In use")
+top_pairing <- labelling_scores %>% filter(rank_pairing == 1)
+next_pairing <- labelling_scores %>%
+  filter(rank_pairing > 1, category != "GEO deposited") %>%
+  slice_max(lodo_agreement_mean, n = 1, with_ties = FALSE)
+unique_best <- in_use$rank_pairing == 1 && in_use$rank_order == 1 &&
+  sum(labelling_scores$rank_pairing == 1 & labelling_scores$rank_order == 1) == 1 # nolint
+message(
+  "Label audit, pairing: labels in use agreement ",
+  round(in_use$lodo_agreement_mean, 3), " (", nrow(top_pairing),
+  " labellings tie at the top: the same pairing with days reordered; ",
+  "best other pairing ", round(next_pairing$lodo_agreement_mean, 3),
+  if (any(labelling_scores$category == "GEO deposited")) {
+    paste0("; GEO deposited ", round(labelling_scores$lodo_agreement_mean[labelling_scores$category == "GEO deposited"], 3)) # nolint
+  },
+  ")\nLabel audit, order: labels in use put ",
+  round(100 * in_use$maturation_order), "% of within-genotype library pairs ",
+  "in day order (exact JT p: neuronal WT ", signif(in_use$p_neuronal_WT, 2),
+  ", KO ", signif(in_use$p_neuronal_KO, 2), "; pluripotent WT ",
+  signif(in_use$p_pluripotent_WT, 2), ", KO ", signif(in_use$p_pluripotent_KO, 2), # nolint
+  "; smallest possible 1/1680 = ", signif(1 / 1680, 2), ")",
+  "\nLabels in use are the only labelling top on both pairing and order: ",
+  unique_best
+)
 
-# held-out fingerprint score per library: z within the held-out day's 6
+# genotype check per library: held-out fingerprint score under the labels in
+# use and under the GEO-deposited labels. z within the held-out day's 6
 # libraries (days as the labelling assigns them), signed by the fingerprint
-# direction (> 0 = KO-like). A mislabelled day also corrupts the fingerprints
-# it helps train, so every day is scored under each labelling compared.
+# direction (> 0 = KO-like).
 heldout_scores <- function(labels, st) {
   genotype <- if_else(str_detect(labels, "KO"), "KO", "WT")
   label_day <- as.integer(str_extract(labels, "\\d+$"))
@@ -483,84 +674,18 @@ heldout_scores <- function(labels, st) {
       agrees_with_label = predicted == label
     )
 }
-
-# candidate relabellings, each refit and scored on three criteria:
-# held-out fingerprint agreement, KO-WT correlation between days, and whether
-# neuronal maturation rises with day within each genotype
-score_scenario <- function(relabel) {
-  labels <- relabel(cardo_meta$sample)
-  fit <- fit_dataset(cardo, contrast_defs$cardo, sample_labels = labels)
-  st <- contrast_table(fit$fit, cardo$gene_names)
-  lodo <- map_dfr(days, function(h) {
-    fp <- fingerprint(st, setdiff(days, h))
-    held <- kowt(st, h) %>% inner_join(fp, by = "gene")
-    tibble(day = h, n = nrow(fp), agree = mean(sign(held$logFC) == held$direction))
-  })
-  wide <- st %>%
-    filter(str_detect(contrast, "^KOvsWT_")) %>%
-    select(gene, contrast, logFC) %>%
-    pivot_wider(names_from = contrast, values_from = logFC)
-  sp <- function(a, b) cor(wide[[a]], wide[[b]], method = "spearman")
-  relabelled <- tibble(library = cardo_meta$library, sample = labels) %>%
-    mutate(
-      day = as.integer(str_extract(sample, "\\d+$")),
-      genotype = if_else(str_detect(sample, "KO"), "KO", "WT")
-    ) %>%
-    left_join(neuronal_score, by = "library")
-  mono <- relabelled %>%
-    group_by(genotype) %>%
-    summarise(rho = cor(day, neuronal, method = "spearman"), .groups = "drop")
-  tibble(
-    lodo_agreement_mean = mean(lodo$agree),
-    lodo_agreement_min = min(lodo$agree),
-    lodo_agreement_d15 = lodo$agree[lodo$day == 15],
-    lodo_agreement_d21 = lodo$agree[lodo$day == 21],
-    lodo_agreement_d34 = lodo$agree[lodo$day == 34],
-    rho_d15_d21 = sp("KOvsWT_15", "KOvsWT_21"),
-    rho_d21_d34 = sp("KOvsWT_21", "KOvsWT_34"),
-    rho_d15_d34 = sp("KOvsWT_15", "KOvsWT_34"),
-    neuronal_vs_day_rho_WT = mono$rho[mono$genotype == "WT"],
-    neuronal_vs_day_rho_KO = mono$rho[mono$genotype == "KO"]
-  )
-}
-scenario_scores <- imap_dfr(scenarios, ~ score_scenario(.x) %>%
-  mutate(scenario = .y, .before = 1)) %>%
-  arrange(desc(lodo_agreement_mean))
-print(scenario_scores, width = Inf)
-write_csv(scenario_scores, paste0(outdir, "label_audit_scenarios.csv"))
-best_scenario <- scenario_scores$scenario[1]
-agreement <- function(s) {
-  round(scenario_scores$lodo_agreement_mean[scenario_scores$scenario == s], 3)
-}
-message(
-  "Label audit: best-supported labelling = ", best_scenario,
-  " (mean held-out fingerprint agreement ", agreement(best_scenario),
-  "; labels in use ", agreement("as_labelled"),
-  if ("geo_deposited" %in% names(scenarios)) {
-    paste0("; GEO-deposited ", agreement("geo_deposited"))
-  },
-  ")"
-)
-
-# per-library scores under the labels in use and under the GEO-deposited
-# labels (or, if 05 applied no correction, the best alternative)
-compare_scenario <- if ("geo_deposited" %in% names(scenarios)) {
-  "geo_deposited"
-} else {
-  scenario_scores$scenario[scenario_scores$scenario != "as_labelled"][1]
-}
-compare_labels <- scenarios[[compare_scenario]](cardo_meta$sample)
-fp_scores <- bind_rows(
-  heldout_scores(cardo_meta$sample, cardo_stats) %>%
-    mutate(labelling = "as_labelled"),
-  heldout_scores(
-    compare_labels,
+fp_scores <- heldout_scores(cardo_meta$sample, cardo_stats) %>%
+  mutate(labelling = "as_labelled")
+if (any(geo_labels != cardo_meta$sample)) {
+  fp_scores <- bind_rows(fp_scores, heldout_scores(
+    geo_labels,
     contrast_table(
-      fit_dataset(cardo, contrast_defs$cardo, sample_labels = compare_labels)$fit,
+      fit_dataset(cardo, contrast_defs$cardo, sample_labels = geo_labels)$fit,
       cardo$gene_names
     )
-  ) %>% mutate(labelling = compare_scenario)
-) %>%
+  ) %>% mutate(labelling = "geo_deposited"))
+}
+fp_scores <- fp_scores %>%
   mutate(labelling = factor(labelling, levels = unique(labelling)))
 write_csv(fp_scores, paste0(outdir, "label_audit_fingerprint.csv"))
 heldout_summary <- fp_scores %>%

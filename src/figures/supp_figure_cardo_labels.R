@@ -3,11 +3,11 @@
 #    labels, the locus call and the corrected labels underneath
 #    (setbp1_locus_genotype.sh, cardo).
 # B. Day: maturation module scores by day under the GEO-deposited and the
-#    corrected labels (time_course_heterogeneity.R); BrainSpan predicted age
-#    is added when the staging step has run.
-# C. Label audit: held-out genotype fingerprint agreement, cross-day KO-WT
-#    logFC correlation and maturation-vs-day correlation for the corrected
-#    labels, the GEO labels and single swaps (time_course_heterogeneity.R).
+#    corrected labels (time_course_heterogeneity.R).
+# C. Label audit: all 36 block-to-day labellings (genotype fixed by the
+#    edit-site reads) and the GEO labels, each refit and scored on pairing
+#    (held-out genotype fingerprint) and order (maturation markers in day
+#    order within each genotype) (time_course_heterogeneity.R).
 
 suppressPackageStartupMessages({
   library(argparse)
@@ -113,16 +113,7 @@ modules <- c(
 scores <- read_csv(file.path(args$timecourse, "marker_module_scores.csv"), show_col_types = FALSE) %>% # nolint
   filter(dataset == "cardo", module %in% names(modules), scale == "mean log2 CPM") %>% # nolint
   transmute(run, library, panel = modules[module], value = score)
-age_file <- file.path(args$timecourse, "brainspan_predicted_age.csv")
-if (file.exists(age_file)) {
-  scores <- bind_rows(scores, read_csv(age_file, show_col_types = FALSE) %>%
-    filter(dataset == "cardo") %>%
-    left_join(distinct(scores, library, run), by = "library") %>%
-    transmute(run, library, panel = "BrainSpan age (pcw)", value = predicted_age_pcw)) # nolint
-} else {
-  message("No brainspan_predicted_age.csv: panel B without BrainSpan age")
-}
-panel_levels <- c(unname(modules), "BrainSpan age (pcw)")
+panel_levels <- unname(modules)
 by_day <- scores %>%
   left_join(run_labels, by = "run") %>%
   left_join(select(calls, library, genotype = locus_line), by = "library") %>%
@@ -172,68 +163,51 @@ p_b <- ggplot(by_day, aes(factor(day), value, colour = genotype)) +
   theme_bw(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank())
 
-#### C. Label audit across labellings ####
-pretty_scenario <- function(s) {
-  case_when(
-    s == "as_labelled" ~ "Corrected (in use)",
-    s == "geo_deposited" ~ "GEO deposited",
-    str_detect(s, "^swap_genotype_d") ~
-      paste0("Corrected, WT/KO swapped at d", str_extract(s, "[0-9]+$")),
-    str_detect(s, "^swap_days_") ~ str_replace(
-      s, "^swap_days_(WT|KO)_([0-9]+)_([0-9]+)$", "Corrected, \\1 d\\2/d\\3 swapped" # nolint
-    ),
-    TRUE ~ s
-  )
-}
-audit <- read_csv(file.path(args$timecourse, "label_audit_scenarios.csv"), show_col_types = FALSE) %>% # nolint
-  mutate(
-    labelling = pretty_scenario(scenario),
-    highlight = case_when(
-      scenario == "as_labelled" ~ "Corrected (in use)",
-      scenario == "geo_deposited" ~ "GEO deposited",
-      TRUE ~ "Single swap from corrected"
-    ),
-    labelling = fct_reorder(labelling, lodo_agreement_mean)
-  )
-metric_groups <- c(
-  lodo = "Held-out genotype fingerprint\n(fraction of genes agreeing)",
-  rho = "Cross-day KO-WT logFC\n(Spearman rho)",
-  neuronal = "Pan-neuronal score vs day\n(Spearman rho)"
+#### C. Label audit across all labellings ####
+audit <- read_csv(file.path(args$timecourse, "label_audit_labellings.csv"), show_col_types = FALSE) # nolint
+blocks <- read_csv(file.path(args$timecourse, "label_audit_blocks.csv"), show_col_types = FALSE) # nolint
+in_use <- filter(audit, category == "In use")
+category_colors <- c(
+  "In use" = "#B2182B", "Same pairing, days reordered" = "#F4A582",
+  "Different pairing" = "grey60", "GEO deposited" = "#2166AC"
 )
-audit_long <- audit %>%
-  select(
-    labelling, highlight,
-    lodo_d15 = lodo_agreement_d15, lodo_d21 = lodo_agreement_d21,
-    lodo_d34 = lodo_agreement_d34,
-    `rho_d15-d21` = rho_d15_d21, `rho_d21-d34` = rho_d21_d34,
-    `rho_d15-d34` = rho_d15_d34,
-    neuronal_WT = neuronal_vs_day_rho_WT, neuronal_KO = neuronal_vs_day_rho_KO
-  ) %>%
-  pivot_longer(-c(labelling, highlight), names_to = c("group", "component"), names_sep = "_") %>% # nolint
-  mutate(group = factor(metric_groups[group], levels = metric_groups))
-ref_lines <- tibble(
-  group = factor(metric_groups, levels = metric_groups), x = c(0.5, 0, 0)
-)
-p_c <- ggplot(audit_long, aes(value, labelling)) +
-  geom_vline(data = ref_lines, aes(xintercept = x), linetype = "dashed", colour = "grey60") + # nolint
-  geom_point(aes(colour = highlight, shape = component), size = 2, alpha = 0.9) + # nolint
-  facet_wrap(~group, scales = "free_x", nrow = 1) +
-  scale_colour_manual(values = c(
-    "Corrected (in use)" = "#B2182B", "GEO deposited" = "#2166AC",
-    "Single swap from corrected" = "grey60"
-  ), name = NULL) +
-  # filled = held-out day, open = pair of days, crosses = genotype
-  scale_shape_manual(
-    values = c(
-      d15 = 16, d21 = 17, d34 = 15, `d15-d21` = 1, `d21-d34` = 2,
-      `d15-d34` = 0, WT = 3, KO = 4
-    ),
-    breaks = c("d15", "d21", "d34", "d15-d21", "d21-d34", "d15-d34", "WT", "KO"), # nolint
-    name = NULL, guide = guide_legend(nrow = 3, byrow = FALSE)
+audit <- audit %>%
+  mutate(category = factor(category, levels = intersect(names(category_colors), unique(category)))) # nolint
+fmt_p <- function(p) if (p <= 1 / 1680 + 1e-12) "1/1680" else signif(p, 2)
+p_c <- ggplot(audit, aes(lodo_agreement_mean, maturation_order)) +
+  geom_count(aes(colour = category), alpha = 0.85) +
+  geom_text(
+    data = filter(audit, category %in% c("In use", "GEO deposited")) %>%
+      mutate(
+        label = if_else(category == "In use", "Corrected (in use)", "GEO deposited"), # nolint
+        hjust = if_else(category == "In use", 1, 0)
+      ),
+    aes(label = label, colour = category, hjust = hjust),
+    vjust = -1.2, size = 2.8, show.legend = FALSE
   ) +
+  scale_colour_manual(
+    values = category_colors, name = NULL,
+    guide = guide_legend(override.aes = list(size = 3))
+  ) +
+  scale_size_area(max_size = 5, breaks = 1:3, name = "Labellings") +
+  scale_x_continuous(expand = expansion(mult = 0.08)) +
+  scale_y_continuous(limits = c(0, 1.08), breaks = seq(0, 1, 0.25)) +
   labs(
-    x = NULL, y = NULL,
-    title = "Label audit: each labelling refit and scored on expression alone"
+    x = "Pairing: held-out genotype fingerprint agreement\n(KO-vs-WT genes from two days, sign agreement on the third)", # nolint
+    y = "Order: within-genotype library pairs in day order\n(pan-neuronal up, pluripotent down)", # nolint
+    title = paste0(
+      "Label audit: all ", sum(audit$category != "GEO deposited"),
+      " block-to-day labellings, each refit"
+    ),
+    subtitle = paste0(
+      "Genotype fixed from the edit-site reads (A). Blocks: ", sum(blocks$correct),
+      "/", nrow(blocks), " libraries nearest their own triplet (leave-one-out).\n",
+      "Corrected labels: ", round(100 * in_use$maturation_order),
+      "% of within-genotype library pairs in day order. Exact Jonckheere-Terpstra p:\n", # nolint
+      "pan-neuronal WT ", fmt_p(in_use$p_neuronal_WT), ", KO ", fmt_p(in_use$p_neuronal_KO), # nolint
+      "; pluripotent WT ", fmt_p(in_use$p_pluripotent_WT), ", KO ", fmt_p(in_use$p_pluripotent_KO), # nolint
+      " (1/1680 = every library in order)"
+    )
   ) +
   theme_bw(base_size = 9) +
   theme(
@@ -244,7 +218,7 @@ p_c <- ggplot(audit_long, aes(value, labelling)) +
 #### Assemble ####
 fig <- plot_grid(
   p_a,
-  plot_grid(p_b, p_c, ncol = 2, rel_widths = c(1, 1.45), labels = c("B", "C")),
+  plot_grid(p_b, p_c, ncol = 2, rel_widths = c(1, 1.1), labels = c("B", "C")),
   ncol = 1, rel_heights = c(1.15, 1), labels = c("A", "")
 )
 ggsave(paste0(args$outdir, "supp_figure_cardo_labels.pdf"), fig, width = 16, height = 15) # nolint
