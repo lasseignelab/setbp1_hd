@@ -2,12 +2,16 @@
 # A. Genotype: reads at the SETBP1-KO edit site in every run, with the GEO
 #    labels, the locus call and the corrected labels underneath
 #    (setbp1_locus_genotype.sh, cardo).
-# B. Day: maturation module scores by day under the GEO-deposited and the
-#    corrected labels (time_course_heterogeneity.R).
-# C. Clustering: the top 2,000 variable genes (z-scored voom log2 CPM from
+# B. Day: maturation module scores by day under the GEO-deposited days, a
+#    whole-label swap of the two groups whose GEO genotype the reads
+#    contradict (GEO KO d15 <-> WT d34), and the corrected labels
+#    (time_course_heterogeneity.R).
+# C. Label audit: the corrected labels, the swap, the GEO labels and the other
+#    labellings of the 36 (genotype fixed by the reads), each refit and scored
+#    on pairing and order (label_audit_labellings.csv).
+# D. Clustering: the top 2,000 variable genes (z-scored voom log2 CPM from
 #    time_course_heterogeneity.R), libraries clustered, with the GEO and the
-#    corrected labels underneath. The full 36-labelling audit is in
-#    label_audit_labellings.csv.
+#    corrected labels underneath.
 # Colours mean one thing each across panels: genotype grey (WT) / red (KO,
 # and the KO deletion reads), day blues, expression purple-green.
 
@@ -58,6 +62,12 @@ run_labels <- read.csv(args$meta, check.names = TRUE) %>%
   transmute(
     run,
     geo_day = as.integer(geo_differentiation_days),
+    # whole-label swap of GEO KO d15 and WT d34 (both GEO genotypes wrong)
+    swap_day = case_when(
+      geo_genotype == "SETBP1-KO" & geo_day == 15 ~ 34L,
+      geo_genotype == "WT" & geo_day == 34 ~ 15L,
+      TRUE ~ geo_day
+    ),
     corrected_day = as.integer(differentiation_days)
   )
 calls <- read_tsv(file.path(args$locus, "setbp1_locus_calls.tsv"), show_col_types = FALSE) # nolint
@@ -121,11 +131,14 @@ panel_levels <- unname(modules)
 by_day <- scores %>%
   left_join(run_labels, by = "run") %>%
   left_join(select(calls, library, genotype = locus_line), by = "library") %>%
-  pivot_longer(c(geo_day, corrected_day), names_to = "labelling", values_to = "day") %>% # nolint
+  pivot_longer(c(geo_day, swap_day, corrected_day), names_to = "labelling", values_to = "day") %>% # nolint
   mutate(
     labelling = factor(
-      recode(labelling, geo_day = "GEO-deposited day", corrected_day = "Corrected day"), # nolint
-      levels = c("GEO-deposited day", "Corrected day")
+      recode(labelling,
+        geo_day = "GEO-deposited day", swap_day = "GEO KO d15 <-> WT d34 swap",
+        corrected_day = "Corrected day"
+      ),
+      levels = c("GEO-deposited day", "GEO KO d15 <-> WT d34 swap", "Corrected day")
     ),
     panel = factor(panel, levels = intersect(panel_levels, unique(panel)))
   )
@@ -161,13 +174,70 @@ p_b <- ggplot(by_day, aes(factor(day), value, colour = genotype)) +
   scale_y_continuous(expand = expansion(mult = c(0.08, 0.35))) +
   labs(
     x = "Differentiation day", y = "Module score (mean log2 CPM)",
-    title = "Day: each corrected day is one maturation state; GEO days pool two",
-    subtitle = "R2 = share of each genotype's variance explained by the day label" # nolint
+    title = "Day: only the corrected days put each genotype in maturation order",
+    subtitle = paste0(
+      "Genotype from the edit-site reads (A). GEO days pool two maturation states; ",
+      "the swap is balanced but\nputs the less mature WT group at d34 and the more ",
+      "mature KO group at d15. R2 = variance explained by the day label (it ignores\norder, so it ties for the swap; panel C tests order)"
+    )
   ) +
   theme_bw(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank())
 
-#### C. Clustering of the top 2,000 variable genes ####
+#### C. Label audit, simplified ####
+# every labelling refit and scored two ways; the named ones are labelled rows,
+# the rest of the 36 are pooled into one row
+audit <- read_csv(file.path(args$timecourse, "label_audit_labellings.csv"), show_col_types = FALSE) # nolint
+blocks <- read_csv(file.path(args$timecourse, "label_audit_blocks.csv"), show_col_types = FALSE) # nolint
+in_use <- filter(audit, category == "In use")
+n_other <- sum(is.na(audit$alias))
+row_levels <- c(
+  paste0("Other ", n_other, " labellings"), "GEO deposited",
+  "GEO KO d15 <-> WT d34 swap", "Corrected (in use)"
+)
+audit_c <- audit %>%
+  mutate(row = factor(coalesce(alias, row_levels[1]), levels = row_levels)) %>%
+  select(row, alias, pairing = lodo_agreement_mean, order = maturation_order) %>%
+  pivot_longer(c(pairing, order), names_to = "metric") %>%
+  mutate(metric = factor(recode(metric,
+    pairing = "Pairing: KO-vs-WT genes from two days\nagree on the third (fraction)",
+    order = "Order: library pairs in day order\n(pan-neuronal up, pluripotent down)"
+  ), levels = c(
+    "Pairing: KO-vs-WT genes from two days\nagree on the third (fraction)",
+    "Order: library pairs in day order\n(pan-neuronal up, pluripotent down)"
+  )))
+fmt_p <- function(p) if (p <= 1 / 1680 + 1e-12) "1/1680" else signif(p, 2)
+# black only: grey, red, blue and purple-green already mean genotype, day and
+# expression elsewhere in the figure
+p_c <- ggplot(audit_c, aes(value, row)) +
+  geom_point(
+    data = filter(audit_c, is.na(alias)),
+    position = position_jitter(width = 0, height = 0.15, seed = 1),
+    shape = 1, size = 1.6, alpha = 0.45
+  ) +
+  geom_point(data = filter(audit_c, !is.na(alias)), shape = 18, size = 4) +
+  geom_text(
+    data = filter(audit_c, !is.na(alias)), aes(label = sprintf("%.2f", value)),
+    vjust = -1.1, size = 2.8
+  ) +
+  facet_wrap(~metric, nrow = 1) +
+  scale_x_continuous(limits = c(0, 1.08), breaks = seq(0, 1, 0.25)) +
+  labs(
+    x = NULL, y = NULL,
+    title = paste0("Label audit: ", sum(audit$category != "GEO deposited"),
+      " day labellings (genotype from the reads), each refit"),
+    subtitle = paste0(
+      "Corrected labels: best pairing, and every library in day order\n",
+      "(exact p = ", fmt_p(in_use$p_neuronal_WT), " per genotype and marker set). ",
+      "Pairing alone ties with 5 labellings\nthat reorder both genotypes' days; ",
+      "order separates them. Blocks: ", sum(blocks$correct), "/", nrow(blocks),
+      " libraries\nnearest their own triplet (leave-one-out)."
+    )
+  ) +
+  theme_bw(base_size = 9) +
+  theme(panel.grid.minor = element_blank())
+
+#### D. Clustering of the top 2,000 variable genes ####
 top_var <- read_csv(file.path(args$timecourse, "label_audit_top_var_genes.csv"), show_col_types = FALSE) # nolint
 lib_info <- calls %>%
   select(library, lib_order, lib_label, geo_genotype, geo_day, corrected_genotype, corrected_day) %>% # nolint
@@ -212,7 +282,7 @@ ht_c <- Heatmap(z,
   column_title_gp = gpar(fontsize = 11),
   heatmap_legend_param = list(title = "z (log2 CPM)", direction = "horizontal")
 )
-p_c <- grid.grabExpr(draw(
+p_d <- grid.grabExpr(draw(
   ht_c,
   heatmap_legend_side = "bottom", annotation_legend_side = "bottom",
   merge_legends = TRUE
@@ -221,11 +291,12 @@ p_c <- grid.grabExpr(draw(
 #### Assemble ####
 fig <- plot_grid(
   p_a,
-  plot_grid(p_b, p_c, ncol = 2, rel_widths = c(1, 1.1), labels = c("B", "C")),
-  ncol = 1, rel_heights = c(1.15, 1), labels = c("A", "")
+  plot_grid(p_b, p_c, ncol = 2, rel_widths = c(1.45, 1), labels = c("B", "C")),
+  p_d,
+  ncol = 1, rel_heights = c(1.15, 1, 0.95), labels = c("A", "", "D")
 )
-ggsave(paste0(args$outdir, "supp_figure_cardo_labels.pdf"), fig, width = 16, height = 15) # nolint
+ggsave(paste0(args$outdir, "supp_figure_cardo_labels.pdf"), fig, width = 16, height = 21) # nolint
 ggsave(paste0(args$outdir, "supp_figure_cardo_labels.png"), fig,
-  width = 16, height = 15, dpi = 300, bg = "white"
+  width = 16, height = 21, dpi = 300, bg = "white"
 )
 message("Wrote supp_figure_cardo_labels.pdf/png to ", args$outdir)

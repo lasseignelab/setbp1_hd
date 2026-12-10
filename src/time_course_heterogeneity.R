@@ -608,10 +608,25 @@ if (any(geo_labels != cardo_meta$sample)) {
     labels = list(geo_labels)
   ))
 }
+# name the alternative that swaps whole GEO labels between the two groups
+# whose GEO genotype the edit-site reads contradict (GEO KO d15 <-> WT d34):
+# it fixes genotype and keeps 3 libraries per group
+swap_labels <- case_when(
+  geo_labels == "SETBP1_KO_15" ~ "WT_34",
+  geo_labels == "WT_34" ~ "SETBP1_KO_15",
+  TRUE ~ geo_labels
+)
+labellings <- labellings %>%
+  mutate(alias = case_when(
+    category == "In use" ~ "Corrected (in use)",
+    category == "GEO deposited" ~ "GEO deposited",
+    map_lgl(labels, ~ identical(.x, swap_labels)) ~ "GEO KO d15 <-> WT d34 swap",
+    TRUE ~ NA_character_
+  ))
 message("Scoring ", nrow(labellings), " labellings (refit each)...")
 labelling_scores <- labellings %>%
   mutate(scores = map(labels, score_labelling)) %>%
-  select(labelling, category, scores) %>%
+  select(labelling, alias, category, scores) %>%
   unnest(scores) %>%
   arrange(desc(lodo_agreement_mean), desc(maturation_order)) %>%
   mutate(
