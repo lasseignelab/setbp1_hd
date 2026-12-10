@@ -79,7 +79,7 @@ src/
 ├── 12_job_drugtarget_degs.sh
 ├── 13_drug_safety.py               # Scrapes and evaluates pediatric/pregnancy safety profiles for top drug candidates.
 ├── 13_job_drug_safety.sh
-├── figures/                        # Scripts for generating final publication figures. supp_figure_cardo_labels.R (job_supp_figure_cardo_labels.sh) draws the evidence for the Cardo label correction (edit-site reads per run, maturation by day, label audit); run it after setbp1_locus_genotype.sh and time_course_job.sh.
+├── figures/                        # Scripts for generating final publication figures. supp_figure_cardo_labels.R (job_supp_figure_cardo_labels.sh) draws the evidence for the Cardo label correction (edit-site reads per run, maturation by day, clustering of the top 2,000 variable genes with GEO and corrected labels); run it after setbp1_locus_genotype.sh and time_course_job.sh.
 ├── functions.R                     # Custom reusable R functions used throughout the pipeline.
 ├── setbp1_locus_genotype.sh        # Array job (cardo, shaw). Genotypes every run at the SETBP1 edit sites in doc/setbp1_edit_sites.csv from the STAR BAMs: the Cardo KO deletions in exon 4, and the Shaw PATH2, PATH3 and VUS2 variants. It also calls variants across the SETBP1 exons. Outputs go to results/time_course/setbp1_locus/<dataset>/. Run any time after 04.
 ├── setbp1_locus_genotype.R         # Classifies each read spanning an edit site as reference, an expected allele or other, then calls each library's line with a joint likelihood model (log10 LR margin over the runner-up). It checks the calls against the GEO labels (and, for Cardo, the corrected ones) and runs a label-free clone-marker scan. Plots edit-site reads per run with the label strips.

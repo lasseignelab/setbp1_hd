@@ -4,15 +4,19 @@
 #    (setbp1_locus_genotype.sh, cardo).
 # B. Day: maturation module scores by day under the GEO-deposited and the
 #    corrected labels (time_course_heterogeneity.R).
-# C. Label audit: all 36 block-to-day labellings (genotype fixed by the
-#    edit-site reads) and the GEO labels, each refit and scored on pairing
-#    (held-out genotype fingerprint) and order (maturation markers in day
-#    order within each genotype) (time_course_heterogeneity.R).
+# C. Clustering: the top 2,000 variable genes (z-scored voom log2 CPM from
+#    time_course_heterogeneity.R), libraries clustered, with the GEO and the
+#    corrected labels underneath. The full 36-labelling audit is in
+#    label_audit_labellings.csv.
+# Colours mean one thing each across panels: genotype grey (WT) / red (KO,
+# and the KO deletion reads), day blues, expression purple-green.
 
 suppressPackageStartupMessages({
   library(argparse)
   library(tidyverse)
   library(cowplot)
+  library(ComplexHeatmap)
+  library(circlize)
 })
 
 parser <- ArgumentParser()
@@ -163,57 +167,56 @@ p_b <- ggplot(by_day, aes(factor(day), value, colour = genotype)) +
   theme_bw(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank())
 
-#### C. Label audit across all labellings ####
-audit <- read_csv(file.path(args$timecourse, "label_audit_labellings.csv"), show_col_types = FALSE) # nolint
-blocks <- read_csv(file.path(args$timecourse, "label_audit_blocks.csv"), show_col_types = FALSE) # nolint
-in_use <- filter(audit, category == "In use")
-category_colors <- c(
-  "In use" = "#B2182B", "Same pairing, days reordered" = "#F4A582",
-  "Different pairing" = "grey60", "GEO deposited" = "#2166AC"
+#### C. Clustering of the top 2,000 variable genes ####
+top_var <- read_csv(file.path(args$timecourse, "label_audit_top_var_genes.csv"), show_col_types = FALSE) # nolint
+lib_info <- calls %>%
+  select(library, lib_order, lib_label, geo_genotype, geo_day, corrected_genotype, corrected_day) %>% # nolint
+  filter(library %in% names(top_var)) %>%
+  arrange(lib_order) %>%
+  mutate(across(c(geo_day, corrected_day), as.character))
+expr <- as.matrix(top_var[, lib_info$library])
+z <- t(scale(t(expr)))
+z <- z[is.finite(rowSums(z)), , drop = FALSE]
+geno_fill <- locus_plot_colors[c("WT", "KO")]
+day_fill <- locus_plot_colors[c("15", "21", "34")]
+anno_c <- HeatmapAnnotation(
+  "GEO genotype" = lib_info$geo_genotype,
+  "GEO day" = lib_info$geo_day,
+  "Corrected genotype" = lib_info$corrected_genotype,
+  "Corrected day" = lib_info$corrected_day,
+  col = list(
+    "GEO genotype" = geno_fill, "GEO day" = day_fill,
+    "Corrected genotype" = geno_fill, "Corrected day" = day_fill
+  ),
+  # one legend per meaning: genotype and day share their colours
+  show_legend = c(TRUE, TRUE, FALSE, FALSE),
+  annotation_legend_param = list(
+    "GEO genotype" = list(title = "Genotype"),
+    "GEO day" = list(title = "Day")
+  ),
+  annotation_name_side = "left",
+  annotation_name_gp = gpar(fontsize = 8),
+  simple_anno_size = unit(3.5, "mm")
 )
-audit <- audit %>%
-  mutate(category = factor(category, levels = intersect(names(category_colors), unique(category)))) # nolint
-fmt_p <- function(p) if (p <= 1 / 1680 + 1e-12) "1/1680" else signif(p, 2)
-p_c <- ggplot(audit, aes(lodo_agreement_mean, maturation_order)) +
-  geom_count(aes(colour = category), alpha = 0.85) +
-  geom_text(
-    data = filter(audit, category %in% c("In use", "GEO deposited")) %>%
-      mutate(
-        label = if_else(category == "In use", "Corrected (in use)", "GEO deposited"), # nolint
-        hjust = if_else(category == "In use", 1, 0)
-      ),
-    aes(label = label, colour = category, hjust = hjust),
-    vjust = -1.2, size = 2.8, show.legend = FALSE
-  ) +
-  scale_colour_manual(
-    values = category_colors, name = NULL,
-    guide = guide_legend(override.aes = list(size = 3))
-  ) +
-  scale_size_area(max_size = 5, breaks = 1:3, name = "Labellings") +
-  scale_x_continuous(expand = expansion(mult = 0.08)) +
-  scale_y_continuous(limits = c(0, 1.08), breaks = seq(0, 1, 0.25)) +
-  labs(
-    x = "Pairing: held-out genotype fingerprint agreement\n(KO-vs-WT genes from two days, sign agreement on the third)", # nolint
-    y = "Order: within-genotype library pairs in day order\n(pan-neuronal up, pluripotent down)", # nolint
-    title = paste0(
-      "Label audit: all ", sum(audit$category != "GEO deposited"),
-      " block-to-day labellings, each refit"
-    ),
-    subtitle = paste0(
-      "Genotype fixed from the edit-site reads (A). Blocks: ", sum(blocks$correct),
-      "/", nrow(blocks), " libraries nearest their own triplet (leave-one-out).\n",
-      "Corrected labels: ", round(100 * in_use$maturation_order),
-      "% of within-genotype library pairs in day order. Exact Jonckheere-Terpstra p:\n", # nolint
-      "pan-neuronal WT ", fmt_p(in_use$p_neuronal_WT), ", KO ", fmt_p(in_use$p_neuronal_KO), # nolint
-      "; pluripotent WT ", fmt_p(in_use$p_pluripotent_WT), ", KO ", fmt_p(in_use$p_pluripotent_KO), # nolint
-      " (1/1680 = every library in order)"
-    )
-  ) +
-  theme_bw(base_size = 9) +
-  theme(
-    legend.position = "bottom", legend.box = "vertical",
-    panel.grid.minor = element_blank()
-  )
+ht_c <- Heatmap(z,
+  name = "z_expr", # plain name: grid.grabExpr redraws by viewport name
+  col = colorRamp2(c(-2, 0, 2), c("#762A83", "white", "#1B7837")),
+  top_annotation = anno_c,
+  show_row_names = FALSE, show_row_dend = FALSE,
+  column_labels = lib_info$lib_label, column_names_gp = gpar(fontsize = 7),
+  column_dend_height = unit(15, "mm"),
+  column_title = paste0(
+    "Clustering: top ", format(nrow(z), big.mark = ","),
+    " variable genes: libraries split by corrected day, then genotype"
+  ),
+  column_title_gp = gpar(fontsize = 11),
+  heatmap_legend_param = list(title = "z (log2 CPM)", direction = "horizontal")
+)
+p_c <- grid.grabExpr(draw(
+  ht_c,
+  heatmap_legend_side = "bottom", annotation_legend_side = "bottom",
+  merge_legends = TRUE
+))
 
 #### Assemble ####
 fig <- plot_grid(

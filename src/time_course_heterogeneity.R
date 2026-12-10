@@ -731,22 +731,33 @@ for (h in days) {
   centred[, libs] <- centred[, libs] - rowMeans(centred[, libs, drop = FALSE])
 }
 top_var <- names(sort(apply(v_cardo, 1, var), decreasing = TRUE))[1:2000]
+# voom log2 CPM of the top 2,000 variable genes, for the supp figure heatmap
+# (figures/supp_figure_cardo_labels.R z-scores and clusters it)
+write_csv(
+  bind_cols(
+    tibble(gene = top_var, gene_name = unname(cardo$gene_names[top_var])),
+    as_tibble(v_cardo[top_var, cardo_meta$library])
+  ),
+  paste0(outdir, "label_audit_top_var_genes.csv")
+)
+# colours as in the supp figure: genotype grey/red, day blues, expression
+# purple-green (so no colour means two things)
+day_cols <- c(d15 = "#DEEBF7", d21 = "#9ECAE1", d34 = "#4292C6")
+geno_cols <- c(WT = "#D9D9D9", KO = "#B2182B")
+expr_cols <- function(lim) colorRamp2(c(-lim, 0, lim), c("#762A83", "white", "#1B7837")) # nolint
 cardo_anno <- HeatmapAnnotation(
   Day = paste0("d", cardo_meta$day),
   Labelled = as.character(cardo_meta$group),
   GEO_day = paste0("d", str_extract(geo_labels, "\\d+$")),
   GEO_label = if_else(str_detect(geo_labels, "KO"), "KO", "WT"),
   col = list(
-    Day = c(d15 = "#FDD49E", d21 = "#FC8D59", d34 = "#B30000"),
-    Labelled = group_colors[c("WT", "KO")],
-    GEO_day = c(d15 = "#FDD49E", d21 = "#FC8D59", d34 = "#B30000"),
-    GEO_label = group_colors[c("WT", "KO")]
+    Day = day_cols, Labelled = geno_cols, GEO_day = day_cols, GEO_label = geno_cols
   )
 )
 pdf(paste0(outdir, "label_audit_clustering.pdf"), width = 8, height = 7)
 draw(Heatmap(centred,
   name = "centred\nlog2 CPM",
-  col = colorRamp2(c(-3, 0, 3), c("#2166AC", "white", "#B2182B")),
+  col = expr_cols(3),
   top_annotation = cardo_anno, show_row_names = FALSE,
   column_title = paste0(
     "Genotype fingerprint (d15 + d34; ", nrow(fp_1534),
@@ -755,7 +766,7 @@ draw(Heatmap(centred,
 ))
 draw(Heatmap(t(scale(t(v_cardo[top_var, ]))),
   name = "z",
-  col = colorRamp2(c(-2, 0, 2), c("#2166AC", "white", "#B2182B")),
+  col = expr_cols(2),
   top_annotation = cardo_anno, show_row_names = FALSE,
   column_title = "Top 2,000 variable genes"
 ))
