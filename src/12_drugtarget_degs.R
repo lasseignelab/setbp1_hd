@@ -98,12 +98,15 @@ drugs_brain_targets <- drugs_brain %>%
   separate_longer_delim(mergeTargets, delim = "; ") %>%
   filter(!is.na(mergeTargets))
 
-# exclude redundant/biased contrasts
+# exclude redundant/biased contrasts (same list as 10_consensus_signature.R):
+# Cardo and Shaw averages that repeat the per-day / per-line contrasts, and
+# Shaw line-vs-line (not HD vs WT)
 contrasts_skip <- c(
   "KOvsWT_NPC", "KOvsWT_all", "NPC_HD", "PATH_vs_PATH"
 )
 
 target_degs <- all_degs %>%
+  filter(!contrast %in% contrasts_skip) %>%
   filter(gene_name %in% drugs_brain_targets$mergeTargets)
 cat(
   "Number of unique target DEGs: ", length(unique(target_degs$gene_name))

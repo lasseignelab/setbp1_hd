@@ -72,9 +72,15 @@ results_df <- read_csv(paste0(indir, "ORA_signatures_results.csv"))
 performance_res <- read_csv(paste0(indir, "signature_performance_metrics.csv"))
 # replication test for every gene tested in both datasets
 replication <- read_csv(paste0(indir, "replication_all_genes.csv"))
+# RRA consensus genes with the corrected meta-analysis logFC and direction
+rra_meta <- read_csv(paste0(indir, "RRA_meta_DEGs.csv"))
 
-# signature order used in every panel
-sig_levels <- c("Replication", "RRA", "RRA_meta", "Freq")
+# signatures shown in the ORA and performance panels, in this order, with
+# display labels (the replication signature is left out of the figure)
+sig_levels <- c("RRA", "RRA_meta", "Freq")
+sig_labels <- c(
+  RRA = "RRA", RRA_meta = "RRA + meta-analysis", Freq = "Frequency"
+)
 
 # DEG counts per dataset
 all_degs %>%
@@ -181,10 +187,10 @@ dev.off()
 ### ORA RESULTS ACROSS SIGNATURES ###
 # prep data for plotting
 plot_df <- results_df %>%
-  filter(significant == TRUE) %>%
+  filter(significant == TRUE, query %in% sig_levels) %>%
   filter(term_size < 300) %>%
   mutate(
-    query = factor(query, levels = sig_levels),
+    query = factor(sig_labels[query], levels = sig_labels),
     neg_log10_p = -log10(p_value),
     # Simplify term names for better readability
     term_name = gsub("Homo sapiens ", "", term_name)
@@ -259,8 +265,9 @@ ggsave(paste0(outdir, "ORA_comparison_GOBP_KEGG_dotplot.png"),
 # Wong studies, with RRA and Freq cut to the size of the replicated set; the
 # dashed line is the base rate of validation genes in the background
 performance_res <- performance_res %>%
+  filter(Signature %in% sig_levels) %>%
   mutate(
-    Signature = factor(Signature, levels = sig_levels),
+    Signature = factor(sig_labels[Signature], levels = sig_labels),
     base_rate = Precision / Enrichment_over_base
   )
 
@@ -352,8 +359,68 @@ ggsave(paste0(outdir, "replication_cardo_vs_shaw_scatter.png"),
   dpi = 300, height = 30, width = 26, units = "cm"
 )
 
+### RRA META-ANALYSIS SIGNATURE DEG VOLCANO PLOT ###
+# every RRA consensus gene: RRA significance against the meta-analysis pooled
+# logFC, coloured by the signature direction used for the LINCS query
+lfc_th <- 0.1 # logFC threshold
+pval_th <- -log10(0.05) # p-value threshold
+
+rra_meta <- rra_meta %>%
+  mutate(RRA_pval = -log10(Score))
+
+core_genes_label <- rra_meta %>%
+  slice_max(RRA_pval, n = 10)
+
+volcano_plot <- ggplot(rra_meta, aes(x = meta_logFC, y = RRA_pval)) +
+  geom_point(aes(color = Direction), alpha = 0.75, size = 2.5) +
+  scale_color_manual(values = c(
+    "Up" = viridis(20, option = "magma")[[17]],
+    "Down" = viridis(20, option = "magma")[[3]],
+    "Non-significant/inconsistent" = "gray80"
+  )) +
+  # horizontal threshold line for RRA significance
+  geom_hline(
+    yintercept = pval_th, linetype = "dashed", color = "black"
+  ) +
+  # vertical threshold lines for logFC magnitude
+  geom_vline(
+    xintercept = c(-lfc_th, lfc_th),
+    linetype = "dashed",
+    color = "black"
+  ) +
+  labs(
+    x = "MA Aggregate logFC (Magnitude)",
+    y = "-log10(RobustRankAggregate P-value)",
+    color = "Consensus Status"
+  ) +
+  theme(
+    legend.position = "inside",
+    legend.background = element_rect(fill = (alpha("white", 0.6))),
+    legend.position.inside = c(1, .05),
+    legend.justification = c("right", "bottom")
+  ) +
+  mytheme +
+  # add text labels for top genes
+  ggrepel::geom_text_repel(
+    data = core_genes_label,
+    aes(label = gene_name),
+    seed = 42,
+    size = 5.5,
+    fontface = "bold",
+    min.segment.length = 0,
+    box.padding = 1.15,
+    point.padding = 0.70,
+    segment.color = "grey50",
+    max.overlaps = Inf
+  )
+volcano_plot
+
+ggsave(paste0(outdir, "RRAp_metalogFC_volcano.png"),
+  dpi = 300, height = 30, width = 26, units = "cm"
+)
+
 #### FIGURE 3 ASSEMBLY ####
-bottom_row <- plot_grid(performance_plot, rep_plot, labels = c("B", "C"))
+bottom_row <- plot_grid(performance_plot, volcano_plot, labels = c("B", "C"))
 png(paste0(outdir, "figure_3.png"),
   width = 350,
   height = 425,

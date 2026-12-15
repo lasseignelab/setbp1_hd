@@ -2,7 +2,8 @@
 
 #SBATCH --ntasks=1
 #SBATCH --mem-per-cpu=32G
-#SBATCH --partition=express
+#SBATCH --partition=short
+#SBATCH --time=08:00:00
 
 cap_container -c singularity "lizzyr/sigsearch:1.0.0"
 

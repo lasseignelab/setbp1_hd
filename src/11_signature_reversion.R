@@ -21,7 +21,7 @@ parser$add_argument("-o", "--output_dir",
 )
 parser$add_argument("--skip_sensitivity",
   action = "store_true", default = FALSE,
-  help = "Skip the second LINCS query built from the consistent-direction genes only" # nolint
+  help = "Skip the second LINCS query built from every RRA-meta gene (no direction-consistency filter)" # nolint
 )
 
 # get command line options, if help option encountered print help and exit
@@ -97,15 +97,24 @@ message(
   n_distinct(sig_lincs$gene), " of ", nrow(sig_genes)
 )
 
-# primary query = the original RRA-meta design: up to 100 genes per direction
-# (direction from the meta-analysis pooled logFC), ranked by RRA Score. The
-# pooled logFC is not significant after allowing for between-contrast
-# heterogeneity (see 10's meta-analysis), so the sensitivity query keeps only
-# genes whose direction agrees in >= 5 of the 6 meta-analysis estimates, to
-# check that the drug hits do not depend on genes the contrasts disagree on.
+# Both queries take up to 100 genes per direction (direction from the
+# meta-analysis pooled logFC), ranked by RRA Score.
+#
+# PRIMARY: only genes whose direction agrees in >= 5 of the 6 meta-analysis
+# estimates. RRA ranks genes without regard to sign, so its top genes include
+# ones where Cardo and Shaw disagree strongly (WNT3A: Cardo +3.7, Shaw -3.5);
+# for those the pooled logFC picks a direction most of the evidence
+# contradicts. Without this filter 41 of the 100 down genes had the opposite
+# sign in a majority of estimates, and the down arm matched Shaw for 93 of
+# those 100 genes but Cardo for only 26; the incoherent query gave 45
+# brain-cell reversal signatures against 400 here.
+#
+# SENSITIVITY: every RRA-meta gene, no consistency filter. Kept to show what
+# the unfiltered signature gives and that the hits are not an artefact of the
+# filter.
 n_query <- 100
 min_same_sign <- 5
-top_by_rra <- function(direction, consistent_only = FALSE) {
+top_by_rra <- function(direction, consistent_only = TRUE) {
   sig_lincs %>%
     filter(
       Direction == direction,
@@ -116,13 +125,15 @@ top_by_rra <- function(direction, consistent_only = FALSE) {
 }
 degs_up <- top_by_rra("Up")
 degs_down <- top_by_rra("Down")
-cons_up <- top_by_rra("Up", consistent_only = TRUE)
-cons_down <- top_by_rra("Down", consistent_only = TRUE)
+all_up <- top_by_rra("Up", consistent_only = FALSE)
+all_down <- top_by_rra("Down", consistent_only = FALSE)
 
 iwalk(
   list(
-    "Primary up" = degs_up, "Primary down" = degs_down,
-    "Consistent-only up" = cons_up, "Consistent-only down" = cons_down
+    "Primary (consistent) up" = degs_up,
+    "Primary (consistent) down" = degs_down,
+    "Sensitivity (all genes) up" = all_up,
+    "Sensitivity (all genes) down" = all_down
   ),
   function(q, nm) {
     message(
@@ -225,24 +236,24 @@ message(
   paste(moa_primary$MOA[moa_primary$padj < 0.1], collapse = ", ")
 )
 
-###### SENSITIVITY: CONSISTENT-DIRECTION QUERY ######
+###### SENSITIVITY: UNFILTERED RRA-META QUERY ######
 
 if (!args$skip_sensitivity) {
-  lincs_cons <- run_lincs(cons_up, cons_down)
-  write_rds(lincs_cons, paste0(filepath, "lincs_results_consistent_query.rds"))
+  lincs_all <- run_lincs(all_up, all_down)
+  write_rds(lincs_all, paste0(filepath, "lincs_results_all_genes_query.rds"))
 
   both <- inner_join(
     lincs@result %>% dplyr::select(pert, cell, type, WTCS, WTCS_FDR),
-    lincs_cons@result %>%
+    lincs_all@result %>%
       dplyr::select(pert, cell, type,
-        WTCS_cons_query = WTCS, WTCS_FDR_cons_query = WTCS_FDR
+        WTCS_all_query = WTCS, WTCS_FDR_all_query = WTCS_FDR
       ),
     by = c("pert", "cell", "type")
   )
   message(
-    "Spearman WTCS, primary vs consistent-only query (all ", nrow(both),
+    "Spearman WTCS, primary vs unfiltered query (all ", nrow(both),
     " signatures): ",
-    round(cor(both$WTCS, both$WTCS_cons_query, method = "spearman"), 3)
+    round(cor(both$WTCS, both$WTCS_all_query, method = "spearman"), 3)
   )
 
   # brain-cell signatures that reverse with either query
@@ -250,28 +261,28 @@ if (!args$skip_sensitivity) {
     filter(cell %in% brain_cells) %>%
     mutate(
       reverser = WTCS < 0 & WTCS_FDR < fdr_th,
-      reverser_cons_query = WTCS_cons_query < 0 & WTCS_FDR_cons_query < fdr_th
+      reverser_all_query = WTCS_all_query < 0 & WTCS_FDR_all_query < fdr_th
     ) %>%
-    filter(reverser | reverser_cons_query) %>%
+    filter(reverser | reverser_all_query) %>%
     left_join(pert_moa, by = "pert") %>%
     arrange(WTCS)
   message(
     "Brain-cell reversal signatures (primary): ", sum(sens_brain$reverser),
-    " | also significant with consistent-only query: ",
-    sum(sens_brain$reverser & sens_brain$reverser_cons_query),
+    " | also significant with unfiltered query: ",
+    sum(sens_brain$reverser & sens_brain$reverser_all_query),
     " | same sign (WTCS < 0): ",
-    sum(sens_brain$reverser & sens_brain$WTCS_cons_query < 0),
-    " | significant only with consistent-only query: ",
-    sum(!sens_brain$reverser & sens_brain$reverser_cons_query)
+    sum(sens_brain$reverser & sens_brain$WTCS_all_query < 0),
+    " | significant only with unfiltered query: ",
+    sum(!sens_brain$reverser & sens_brain$reverser_all_query)
   )
   write_csv(sens_brain, paste0(filepath, "lincs_braincells_sensitivity.csv"))
 
   moa_primary <- moa_primary %>%
     left_join(
-      moa_enrichment(lincs_cons@result) %>%
+      moa_enrichment(lincs_all@result) %>%
         dplyr::select(MOA,
-          n_reversers_cons_query = n_reversers, reversers_cons_query = reversers,
-          p_cons_query = p, padj_cons_query = padj
+          n_reversers_all_query = n_reversers, reversers_all_query = reversers,
+          p_all_query = p, padj_all_query = padj
         ),
       by = "MOA"
     )
