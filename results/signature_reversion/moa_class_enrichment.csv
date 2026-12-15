@@ -1,0 +1,193 @@
+MOA,n_drugs,n_reversers,n_approved_reversers,reversers,p,padj,n_reversers_cons_query,reversers_cons_query,p_cons_query,padj_cons_query
+PDGFR inhibitor,22,2,1,ponatinib; trapidil,0.023988971458974825,1,3,pazopanib; ponatinib; trapidil,0.3697778638253695,1
+Acetylcholine receptor antagonist,30,2,0,aminopentamide; umeclidinium,0.04283801993340155,1,3,darifenacin; piperidolate; scopolamine,0.5786976662451793,1
+FXR agonist,4,1,0,farnesol,0.04405115932600023,1,0,,1,1
+Farnesyltransferase inhibitor,4,1,0,lonafarnib,0.04405115932600023,1,0,,1,1
+Orexin receptor antagonist,4,1,0,SB-408124,0.04405115932600023,1,1,SB-408124,0.33933335302906886,1
+Protein synthesis inhibitor,4,1,0,cycloheximide,0.04405115932600023,1,0,,1,1
+DNA methyltransferase inhibitor,6,1,0,RG-108,0.06538111586361839,1,1,RG-108,0.4632085509034154,1
+Carbonic anhydrase inhibitor,9,1,0,fraxidin,0.09653247856404401,1,1,fraxidin,0.6070569315701733,1
+GABA receptor antagonist,9,1,0,NCS-382,0.09653247856404401,1,0,,1,1
+Tachykinin antagonist,11,1,0,FK-888,0.11675078365590474,1,1,FK-888,0.6809407009186679,1
+Abl kinase inhibitor,12,1,1,ponatinib,0.1266984630338167,1,2,ponatinib; rebastinib,0.3335121695538743,1
+Tyrosine kinase inhibitor,13,1,0,CP-724714,0.1365399394290464,1,2,CP-724714; JNJ-38877605,0.3708289836635835,1
+FLT3 inhibitor,15,1,1,ponatinib,0.15590855902748102,1,1,ponatinib,0.7898083421160026,1
+PI3K inhibitor,21,1,0,AZD-6482,0.21157490613521224,1,3,AZD-6482; PF-04691502; TGX-221,0.3416551586914952,1
+PPAR receptor agonist,24,1,0,farnesol,0.2380860638949025,1,2,L-2167; tesaglitazar,0.700534242809507,1
+Glucocorticoid receptor agonist,28,1,1,prednisolone-acetate,0.2721226595672225,1,3,fluticasone-propionate; methylprednisolone; rimexolone,0.5302999488557825,1
+EGFR inhibitor,29,1,0,CP-724714,0.280403898769751,1,3,canertinib; CP-724714; erlotinib,0.5548856270214313,1
+Dopamine receptor antagonist,52,1,0,fluphenazine,0.44797497426447774,1,6,ecopipam; haloperidol; itopride; L-741626; L-750667; sertindole,0.40502313886624397,1
+ALK inhibitor,4,0,0,,1,1,0,,1,1
+ATM kinase inhibitor,4,0,0,,1,1,1,CP-466722,0.33933335302906886,1
+ATP channel blocker,3,0,0,,1,1,0,,1,1
+ATPase inhibitor,19,0,0,,1,1,2,SCH-28080; thapsigargin,0.5715813516857757,1
+ATR kinase inhibitor,3,0,0,,1,1,0,,1,1
+Acetylcholine receptor agonist,12,0,0,,1,1,0,,1,1
+Acetylcholinesterase inhibitor,8,0,0,,1,1,1,desoxypeganine,0.5639699371986822,1
+Adenosine receptor agonist,9,0,0,,1,1,0,,1,1
+Adenosine receptor antagonist,11,0,0,,1,1,0,,1,1
+Adrenergic inhibitor,3,0,0,,1,1,0,,1,1
+Adrenergic receptor agonist,31,0,0,,1,1,3,clonidine; cyclobenzaprine; talipexole,0.6017021029053262,1
+Adrenergic receptor antagonist,41,0,0,,1,1,1,SR-59230A,0.9864084322832825,1
+Akt inhibitor,6,0,0,,1,1,1,palomid-529,0.4632085509034154,1
+Aldose reductase inhibitor,7,0,0,,1,1,1,fidarestat,0.5161897400281965,1
+Androgen receptor agonist,3,0,0,,1,1,1,testosterone-propionate,0.2671269851991309,1
+Androgen receptor antagonist,9,0,0,,1,1,2,flutamide; nilutamide,0.21927398222675287,1
+Androgen receptor modulator,3,0,0,,1,1,1,MK-0773,0.2671269851991309,1
+Angiogenesis inhibitor,3,0,0,,1,1,0,,1,1
+Angiotensin converting enzyme inhibitor,10,0,0,,1,1,1,perindopril,0.6459092065422165,1
+Angiotensin receptor antagonist,8,0,0,,1,1,1,valsartan,0.5639699371986822,1
+Anti-cancer agent,3,0,0,,1,1,0,,1,1
+Aromatase inhibitor,5,0,0,,1,1,1,naringenin,0.4044640083089659,1
+Aurora kinase inhibitor,14,0,0,,1,1,2,GSK-1070916; MLN-8054,0.40729684947999545,1
+BCL inhibitor,6,0,0,,1,1,0,,1,1
+BTK inhibitor,4,0,0,,1,1,1,LFM-A13,0.33933335302906886,1
+Benzodiazepine receptor agonist,7,0,0,,1,1,1,zaleplon,0.5161897400281965,1
+Benzodiazepine receptor antagonist,3,0,0,,1,1,1,flumazenil,0.2671269851991309,1
+C-Met inhibitor,3,0,0,,1,1,0,,1,1
+CCK receptor antagonist,15,0,0,,1,1,2,reparixin; vicriviroc,0.44272191957189333,1
+CDK inhibitor,17,0,0,,1,1,3,CGP-60474; PHA-793887; roscovitine,0.22994814327926333,1
+Calcineurin inhibitor,3,0,0,,1,1,0,,1,1
+Calcitonin antagonist,3,0,0,,1,1,0,,1,1
+Calcium channel activator,4,0,0,,1,1,1,NS-1619,0.33933335302906886,1
+Calcium channel blocker,19,0,0,,1,1,1,diltiazem,0.8616736203799784,1
+Calmodulin antagonist,5,0,0,,1,1,0,,1,1
+Cannabinoid receptor agonist,8,0,0,,1,1,1,anandamide,0.5639699371986822,1
+Cannabinoid receptor antagonist,6,0,0,,1,1,0,,1,1
+Cannabinoid receptor inverse agonist,4,0,0,,1,1,0,,1,1
+Casein kinase inhibitor,4,0,0,,1,1,0,,1,1
+Caspase inhibitor,6,0,0,,1,1,0,,1,1
+Cell cycle inhibitor,3,0,0,,1,1,1,rigosertib,0.2671269851991309,1
+Chelating agent,3,0,0,,1,1,0,,1,1
+Cholesterol inhibitor,3,0,0,,1,1,1,timofibrate,0.2671269851991309,1
+Corticosteroid agonist,3,0,0,,1,1,0,,1,1
+Cyclooxygenase inhibitor,48,0,0,,1,1,3,DUP-697; etoricoxib; hyperforin,0.8671439116735076,1
+Cytochrome P450 inhibitor,11,0,0,,1,1,1,flunisolide,0.6809407009186679,1
+DNA alkylating agent,3,0,0,,1,1,0,,1,1
+DNA dependent protein kinase inhibitor,4,0,0,,1,1,0,,1,1
+DNA synthesis inhibitor,6,0,0,,1,1,1,fludarabine,0.4632085509034154,1
+Dihydroorotate dehydrogenase inhibitor,3,0,0,,1,1,0,,1,1
+Dipeptidyl peptidase inhibitor,4,0,0,,1,1,0,,1,1
+Dopamine receptor agonist,24,0,0,,1,1,6,ABT-724; bromocriptine; dopamine; pramipexole; SKF-38393; talipexole,0.024778691224878528,1
+Dopamine reuptake inhibitor,3,0,0,,1,1,0,,1,1
+Dopamine uptake inhibitor,6,0,0,,1,1,2,bupropion; hyperforin,0.11074129533671985,1
+Endothelin receptor antagonist,6,0,0,,1,1,0,,1,1
+Ephrin inhibitor,4,0,0,,1,1,1,NVP-BHG712,0.33933335302906886,1
+ErbB2 inhibitor,3,0,0,,1,1,0,,1,1
+Estrogen receptor agonist,18,0,0,,1,1,3,estriol; levonorgestrel; propylpyrazole,0.25742613995074304,1
+Estrogen receptor antagonist,9,0,0,,1,1,1,raloxifene,0.6070569315701733,1
+FAAH inhibitor,3,0,0,,1,1,0,,1,1
+FGFR inhibitor,8,0,0,,1,1,1,brivanib,0.5639699371986822,1
+FXR antagonist,3,0,0,,1,1,1,z-guggulsterone,0.2671269851991309,1
+G protein-coupled receptor agonist,3,0,0,,1,1,0,,1,1
+GABA receptor agonist,9,0,0,,1,1,0,,1,1
+GABA receptor modulator,9,0,0,,1,1,1,SB-205384,0.6070569315701733,1
+GABA uptake inhibitor,3,0,0,,1,1,0,,1,1
+GAT inhibitor,3,0,0,,1,1,1,CI-966,0.2671269851991309,1
+GSK-3 inhibitor,8,0,0,,1,1,0,,1,1
+Glucocorticoid receptor antagonist,3,0,0,,1,1,1,levonorgestrel,0.2671269851991309,1
+Glucosidase inhibitor,3,0,0,,1,1,0,,1,1
+Glutamate inhibitor,4,0,0,,1,1,1,WAY-213613,0.33933335302906886,1
+Glutamate receptor agonist,4,0,0,,1,1,1,LY-2140023,0.33933335302906886,1
+Glutamate receptor antagonist,25,0,0,,1,1,2,fenobam; YM-298198,0.7221118488375489,1
+Glutamate receptor modulator,3,0,0,,1,1,1,AMN-082,0.2671269851991309,1
+Glycine transporter inhibitor,3,0,0,,1,1,0,,1,1
+Growth factor receptor inhibitor,4,0,0,,1,1,0,,1,1
+HCV inhibitor,3,0,0,,1,1,0,,1,1
+HDAC inhibitor,25,0,0,,1,1,4,apicidin; resminostat; romidepsin; vorinostat,0.22628448699371131,1
+HIV integrase inhibitor,3,0,0,,1,1,1,betulinic-acid,0.2671269851991309,1
+HIV protease inhibitor,4,0,0,,1,1,1,nelfinavir,0.33933335302906886,1
+HMGCR inhibitor,9,0,0,,1,1,2,pravastatin; procaine,0.21927398222675287,1
+HSP inhibitor,7,0,0,,1,1,0,,1,1
+Hepatocyte growth factor receptor inhibitor,3,0,0,,1,1,0,,1,1
+Histamine receptor agonist,7,0,0,,1,1,0,,1,1
+Histamine receptor antagonist,39,0,0,,1,1,2,ABT-239; ciproxifan,0.9098823668421591,1
+Histone lysine methyltransferase inhibitor,4,0,0,,1,1,0,,1,1
+IGF-1 inhibitor,4,0,0,,1,1,1,linsitinib,0.33933335302906886,1
+IKK inhibitor,5,0,0,,1,1,1,withaferin-a,0.4044640083089659,1
+Immunosuppressant,4,0,0,,1,1,0,,1,1
+Insulin secretagogue,6,0,0,,1,1,0,,1,1
+Insulin sensitizer,10,0,0,,1,1,1,tesaglitazar,0.6459092065422165,1
+Integrin inhibitor,3,0,0,,1,1,0,,1,1
+Isocitrate dehydrogenase inhibitor,3,0,0,,1,1,0,,1,1
+JAK inhibitor,8,0,0,,1,1,0,,1,1
+JNK inhibitor,4,0,0,,1,1,0,,1,1
+KIT inhibitor,15,0,0,,1,1,1,pazopanib,0.7898083421160026,1
+LXR agonist,3,0,0,,1,1,0,,1,1
+Leucine rich repeat kinase inhibitor,3,0,0,,1,1,0,,1,1
+Leukotriene inhibitor,3,0,0,,1,1,0,,1,1
+Leukotriene receptor antagonist,8,0,0,,1,1,0,,1,1
+Lipase clearing factor inhibitor,3,0,0,,1,1,1,timofibrate,0.2671269851991309,1
+Lipoxygenase inhibitor,10,0,0,,1,1,1,hyperforin,0.6459092065422165,1
+MAP kinase inhibitor,7,0,0,,1,1,1,FR-180204,0.5161897400281965,1
+MDM inhibitor,4,0,0,,1,1,0,,1,1
+MEK inhibitor,13,0,0,,1,1,2,nobiletin; refametinib,0.3708289836635835,1
+MTOR inhibitor,16,0,0,,1,1,4,palomid-529; PF-04691502; sirolimus; WYE-354,0.06415989604083024,1
+Metalloproteinase inhibitor,4,0,0,,1,1,0,,1,1
+Microtubule inhibitor,6,0,0,,1,1,0,,1,1
+Mineralocorticoid receptor antagonist,3,0,0,,1,1,0,,1,1
+Monoamine oxidase inhibitor,12,0,0,,1,1,4,desoxypeganine; isocarboxazid; piperine; tranylcypromine,0.02379113339004035,1
+NFKB pathway inhibitor,12,0,0,,1,1,3,CAY-10470; pyrrolidine-dithiocarbamate; sasapyrine,0.10600472889684948,1
+Neuropeptide receptor antagonist,4,0,0,,1,1,1,NTNCB,0.33933335302906886,1
+Nitric oxide synthase inhibitor,4,0,0,,1,1,0,,1,1
+Norepinephrine reputake inhibitor,5,0,0,,1,1,0,,1,1
+Norepinephrine reuptake inhibitor,6,0,0,,1,1,0,,1,1
+Opioid receptor agonist,11,0,0,,1,1,1,loperamide,0.6809407009186679,1
+Opioid receptor antagonist,10,0,0,,1,1,0,,1,1
+P-glycoprotein inhibitor,5,0,0,,1,1,0,,1,1
+P38 MAPK inhibitor,14,0,0,,1,1,0,,1,1
+PARP inhibitor,8,0,0,,1,1,1,olaparib,0.5639699371986822,1
+PKC inhibitor,8,0,0,,1,1,1,staurosporine,0.5639699371986822,1
+PLK inhibitor,9,0,0,,1,1,2,GSK-461364; rigosertib,0.21927398222675287,1
+PPAR receptor antagonist,5,0,0,,1,1,0,,1,1
+Phosphodiesterase inhibitor,36,0,0,,1,1,0,,1,1
+Pim kinase inhibitor,3,0,0,,1,1,0,,1,1
+Platelet activating factor receptor antagonist,4,0,0,,1,1,1,PCA-4248,0.33933335302906886,1
+Platelet aggregation inhibitor,6,0,0,,1,1,0,,1,1
+Potassium channel activator,11,0,0,,1,1,0,,1,1
+Potassium channel blocker,9,0,0,,1,1,1,penitrem-a,0.6070569315701733,1
+Progesterone receptor agonist,12,0,0,,1,1,3,dydrogesterone; levonorgestrel; z-guggulsterone,0.10600472889684948,1
+Progesterone receptor antagonist,4,0,0,,1,1,1,levonorgestrel,0.33933335302906886,1
+Prostanoid receptor agonist,5,0,0,,1,1,0,,1,1
+Prostanoid receptor antagonist,7,0,0,,1,1,0,,1,1
+Proteasome inhibitor,4,0,0,,1,1,0,,1,1
+Protein kinase inhibitor,4,0,0,,1,1,1,MLN-8054,0.33933335302906886,1
+Purinergic receptor antagonist,6,0,0,,1,1,0,,1,1
+RAF inhibitor,8,0,0,,1,1,0,,1,1
+RET tyrosine kinase inhibitor,6,0,0,,1,1,1,cabozantinib,0.4632085509034154,1
+RNA synthesis inhibitor,3,0,0,,1,1,2,daunorubicin; rifaximin,0.026990045751626026,1
+Retinoid receptor agonist,16,0,0,,1,1,1,adapalene,0.8106651495233868,1
+Rho associated kinase inhibitor,5,0,0,,1,1,1,GSK-429286A,0.4044640083089659,1
+Ribonucleoside reductase inhibitor,3,0,0,,1,1,0,,1,1
+SIRT inhibitor,4,0,0,,1,1,1,AGK-2,0.33933335302906886,1
+STAT inhibitor,3,0,0,,1,1,0,,1,1
+Selective estrogen receptor modulator,4,0,0,,1,1,1,raloxifene,0.33933335302906886,1
+Selective serotonin reuptake inhibitor,4,0,0,,1,1,0,,1,1
+Serotonin receptor agonist,33,0,0,,1,1,3,buspirone; cyclobenzaprine; dexfenfluramine,0.6451955118973172,1
+Serotonin receptor antagonist,63,0,0,,1,1,6,GR-113808; GR-127935; ketanserin; LY-165163; RS-39604; sertindole,0.5983412890616335,1
+Serotonin receptor partial agonist,3,0,0,,1,1,1,RS-67333,0.2671269851991309,1
+Serotonin reuptake inhibitor,16,0,0,,1,1,2,citalopram; hyperforin,0.4769562310052399,1
+Sigma receptor agonist,3,0,0,,1,1,0,,1,1
+Sigma receptor antagonist,5,0,0,,1,1,0,,1,1
+Smoothened receptor antagonist,4,0,0,,1,1,0,,1,1
+Sodium channel blocker,17,0,0,,1,1,1,lacosamide,0.8294635561997211,1
+Sodium/potassium/chloride transporter inhibitor,3,0,0,,1,1,0,,1,1
+Somatostatin receptor agonist,4,0,0,,1,1,1,pasireotide,0.33933335302906886,1
+Src inhibitor,9,0,0,,1,1,0,,1,1
+Sulfonylurea,3,0,0,,1,1,0,,1,1
+T-type calcium channel blocker,3,0,0,,1,1,0,,1,1
+TGF beta receptor inhibitor,5,0,0,,1,1,0,,1,1
+TNF production inhibitor,3,0,0,,1,1,0,,1,1
+TRPV agonist,5,0,0,,1,1,0,,1,1
+TRPV antagonist,6,0,0,,1,1,1,naringenin,0.4632085509034154,1
+Thromboxane synthase inhibitor,3,0,0,,1,1,1,dazoxiben,0.2671269851991309,1
+Thymidylate synthase inhibitor,6,0,0,,1,1,0,,1,1
+Topoisomerase inhibitor,20,0,0,,1,1,3,betulinic-acid; daunorubicin; mitoxantrone,0.31345279335990445,1
+Tricyclic antidepressant,6,0,0,,1,1,0,,1,1
+Tubulin inhibitor,10,0,0,,1,1,1,docetaxel,0.6459092065422165,1
+VEGFR inhibitor,34,0,0,,1,1,8,brivanib; cabozantinib; MGCD-265; oxindole-I; palomid-529; pazopanib; rebastinib; tivozanib,0.014403241115687063,1
+Vasopressin receptor antagonist,4,0,0,,1,1,0,,1,1
+Vesicular monoamine transporter inhibitor,3,0,0,,1,1,1,reserpine,0.2671269851991309,1
+Vitamin D receptor agonist,8,0,0,,1,1,0,,1,1
+Vitamin K antagonist,3,0,0,,1,1,1,acenocoumarol,0.2671269851991309,1
+XIAP inhibitor,3,0,0,,1,1,0,,1,1

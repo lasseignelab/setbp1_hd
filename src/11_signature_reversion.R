@@ -232,9 +232,9 @@ if (!args$skip_sensitivity) {
   write_rds(lincs_cons, paste0(filepath, "lincs_results_consistent_query.rds"))
 
   both <- inner_join(
-    lincs@result %>% select(pert, cell, type, WTCS, WTCS_FDR),
+    lincs@result %>% dplyr::select(pert, cell, type, WTCS, WTCS_FDR),
     lincs_cons@result %>%
-      select(pert, cell, type,
+      dplyr::select(pert, cell, type,
         WTCS_cons_query = WTCS, WTCS_FDR_cons_query = WTCS_FDR
       ),
     by = c("pert", "cell", "type")
@@ -269,7 +269,7 @@ if (!args$skip_sensitivity) {
   moa_primary <- moa_primary %>%
     left_join(
       moa_enrichment(lincs_cons@result) %>%
-        select(MOA,
+        dplyr::select(MOA,
           n_reversers_cons_query = n_reversers, reversers_cons_query = reversers,
           p_cons_query = p, padj_cons_query = padj
         ),
