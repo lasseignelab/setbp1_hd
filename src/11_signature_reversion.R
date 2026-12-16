@@ -122,7 +122,7 @@ message(
 # filter turn on the least informative contrast: it accounted for 185 of the
 # 281 signature genes with exactly one dissenter, which is what cut the down
 # arm to 56 genes. Keep this list in step with the DEG lists RRA uses in 10.
-n_query <- 100
+n_query <- 50
 meta_estimates <- c(
   "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT"
 )
