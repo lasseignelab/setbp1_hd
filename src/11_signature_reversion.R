@@ -72,6 +72,12 @@ sig_genes <- read_csv(
   paste0(querypath, "RRA_meta_consensus_signature.csv"),
   col_types = cols(entrez = col_character())
 )
+# per-estimate logFCs behind each gene's pooled meta_logFC, used below to
+# count how many estimates agree with the direction the query assigns
+meta_stats <- read_csv(
+  paste0(querypath, "metaanalysis_all_genes.csv"),
+  show_col_types = FALSE
+)
 # SETBP1 regulatory targets
 # Curated targets by Sasha Taluri
 setbp1_targets_all <- read_csv(paste0(
@@ -100,25 +106,50 @@ message(
 # Both queries take up to 100 genes per direction (direction from the
 # meta-analysis pooled logFC), ranked by RRA Score.
 #
-# PRIMARY: only genes whose direction agrees in >= 5 of the 6 meta-analysis
-# estimates. RRA ranks genes without regard to sign, so its top genes include
-# ones where Cardo and Shaw disagree strongly (WNT3A: Cardo +3.7, Shaw -3.5);
-# for those the pooled logFC picks a direction most of the evidence
-# contradicts. Without this filter 41 of the 100 down genes had the opposite
-# sign in a majority of estimates, and the down arm matched Shaw for 93 of
-# those 100 genes but Cardo for only 26; the incoherent query gave 45
-# brain-cell reversal signatures against 400 here.
+# PRIMARY: genes where at most one of the five informative estimates dissents
+# from the pooled direction. RRA ranks genes without regard to sign, so its
+# top genes include ones where Cardo and Shaw disagree outright (WNT3A: Cardo
+# +3.7, Shaw -3.5); for those the pooled logFC assigns a direction most of the
+# evidence contradicts. Unfiltered, 47 of the 200 query genes were in that
+# state, the down arm matched Shaw for 93 of 100 genes but Cardo for only 25,
+# and the incoherent query returned 45 brain-cell reversal signatures against
+# 400 for a filtered one.
 #
-# SENSITIVITY: every RRA-meta gene, no consistency filter. Kept to show what
-# the unfiltered signature gives and that the hits are not an artefact of the
-# filter.
+# PATH3vsWT is left out of the count, not out of the meta-analysis. It
+# contributes 6 DEGs, has the smallest effects of the six (median |logFC|
+# 0.33) and dissents from the pooled sign 63% of the time, and 10's RRA drops
+# it from gene selection under the same min_list_n rule. Counting it made the
+# filter turn on the least informative contrast: it accounted for 185 of the
+# 281 signature genes with exactly one dissenter, which is what cut the down
+# arm to 56 genes. Keep this list in step with the DEG lists RRA uses in 10.
 n_query <- 100
-min_same_sign <- 5
+meta_estimates <- c(
+  "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT"
+)
+count_estimates <- setdiff(meta_estimates, "PATH3vsWT")
+max_dissent <- 1
+min_agree <- length(count_estimates) - max_dissent
+
+agreement <- meta_stats %>%
+  dplyr::select(gene, meta_logFC, all_of(paste0(count_estimates, "_logFC"))) %>%
+  pivot_longer(
+    -c(gene, meta_logFC),
+    names_to = "estimate", values_to = "logFC"
+  ) %>%
+  group_by(gene) %>%
+  summarise(n_agree = sum(sign(logFC) == sign(meta_logFC)), .groups = "drop")
+sig_lincs <- sig_lincs %>% left_join(agreement, by = "gene")
+message(
+  "Direction agreement counted over ", length(count_estimates), " estimates (",
+  paste(count_estimates, collapse = ", "), "); keeping genes with >= ",
+  min_agree, " agreeing"
+)
+
 top_by_rra <- function(direction, consistent_only = TRUE) {
   sig_lincs %>%
     filter(
       Direction == direction,
-      !consistent_only | n_same_sign >= min_same_sign
+      !consistent_only | (!is.na(n_agree) & n_agree >= min_agree)
     ) %>%
     arrange(Score) %>%
     slice_head(n = n_query)
@@ -141,8 +172,8 @@ iwalk(
       signif(max(q$Score), 3), " | meta_logFC range ",
       paste(round(range(q$meta_logFC), 2), collapse = " to "),
       " | min meta_q = ", signif(min(q$meta_q), 3),
-      " | >= ", min_same_sign, " of 6 estimates agree: ",
-      sum(q$n_same_sign >= min_same_sign)
+      " | >= ", min_agree, " of ", length(count_estimates),
+      " estimates agree: ", sum(q$n_agree >= min_agree, na.rm = TRUE)
     )
   }
 )
