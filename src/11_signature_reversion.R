@@ -197,6 +197,77 @@ message(
 head(lincs_brain)
 write_csv(lincs_brain, paste0(filepath, "lincs_braincells_results.csv"))
 
+###### CELL-TYPE ENRICHMENT OF REVERSAL HITS ######
+
+# Do NOT judge a query design by how many brain-cell hits it returns.
+# WTCS_FDR is calibrated per query, so 6-15% of the whole database clears
+# FDR < 0.05 whatever the query is, and the raw count mostly tracks the
+# spread of that query's score distribution rather than anything
+# biological: a tighter query widens the WTCS spread and so returns MORE
+# hits, not better ones.
+#
+# The honest within-run contrast is the hit RATE in neural lines against
+# the database-wide rate, which holds the database composition fixed. A
+# ratio above 1 means reversal hits concentrate in neural cells; below 1
+# means they are depleted there. Compare THIS number across query designs.
+# Measured so far: unfiltered 50/50 1.32x, 4 of 5 50/50 0.91x, 5 of 5
+# 50/42 0.83x, 5 of 6 100/56 0.63x -- no filtered query has yet beaten no
+# filter at all, which is the open question hanging over max_dissent.
+#
+# p_vs_database is a binomial test of that set's hit count against the
+# database-wide rate. It is descriptive: signatures are not independent
+# and cell lines differ in which perturbagens were assayed in them.
+neural_cells <- c("NEU", "NPC", "SHSY5Y")
+cell_sets <- list(
+  database = unique(lincs@result$cell),
+  brain = brain_cells,
+  neural = neural_cells,
+  HEK = c("HEK293", "HEK293T")
+)
+enrichment <- bind_rows(lapply(names(cell_sets), function(nm) {
+  res <- lincs@result %>% filter(cell %in% cell_sets[[nm]])
+  tibble(
+    set = nm,
+    n_signatures = nrow(res),
+    n_hits = sum(res$WTCS < 0 & res$WTCS_FDR < fdr_th),
+    hit_rate = n_hits / n_signatures
+  )
+}))
+db_rate <- enrichment$hit_rate[enrichment$set == "database"]
+enrichment <- enrichment %>%
+  mutate(
+    enrichment = hit_rate / db_rate,
+    p_vs_database = mapply(
+      function(x, n) binom.test(x, n, db_rate)$p.value, n_hits, n_signatures
+    ),
+    N_upset = unique(lincs@result$N_upset)[1],
+    N_downset = unique(lincs@result$N_downset)[1],
+    WTCS_sd = sd(lincs@result$WTCS)
+  )
+
+message(
+  "Reversal-hit enrichment by cell type (query ",
+  enrichment$N_upset[1], " up / ", enrichment$N_downset[1],
+  " down, WTCS sd ", signif(enrichment$WTCS_sd[1], 3), "):"
+)
+for (i in seq_len(nrow(enrichment))) {
+  message(
+    "  ", formatC(enrichment$set[i], width = -9), " ",
+    enrichment$n_hits[i], " / ", enrichment$n_signatures[i],
+    " = ", signif(100 * enrichment$hit_rate[i], 3), "% | enrichment ",
+    signif(enrichment$enrichment[i], 3), "x | p ",
+    signif(enrichment$p_vs_database[i], 3)
+  )
+}
+if (!is.na(enrichment$enrichment[enrichment$set == "neural"]) &&
+      enrichment$enrichment[enrichment$set == "neural"] < 1) {
+  message(
+    "  NOTE: reversal hits are DEPLETED in neural lines for this query ",
+    "(enrichment < 1). The hit count is not evidence the query improved."
+  )
+}
+write_csv(enrichment, paste0(filepath, "reversal_hit_enrichment.csv"))
+
 ###### DRUG CLASS (MOA) ENRICHMENT ######
 
 # Per MOA: hypergeometric test of drugs with >= 1 significant reversal drugs
