@@ -71,13 +71,15 @@ drug_safety <- read_csv(
 
 ### SETBP1 DRUG TARGETS ###
 message("Plotting shared drug/SETBP1 targets plots...")
-# filter for approved drugs
+# Lowest ChEMBL max_phase kept as a repurposing candidate; must match the
+# min_phase in 11 and 12. 4 is approved, 3 is phase III. approved_drugs_res
+# is already gated at min_phase by 11; this gate is for the SETBP1 target
+# table, which 12 writes unfiltered.
+min_phase <- 3
 approved_drugs_setbp1 <- drug_targets_setbp1 %>%
-  filter(max_phase == 4)
+  filter(max_phase >= min_phase)
 
 approved_drugs_setbp1 %>%
-  # filter for approved drugs
-  filter(max_phase == 4) %>%
   distinct(mergeTargets, n, SETBP1_target) %>%
   ggplot(aes(y = n, fill = SETBP1_target)) +
   geom_bar()
@@ -157,7 +159,7 @@ ggsave(paste0(
 ), width = 19, height = 16, units = "cm")
 
 ### APPROVED DRUGS ###
-message("Plotting approved drug plots...")
+message("Plotting late-stage drug plots...")
 
 approved_drugs %>%
   filter(n > 1) %>%
@@ -182,7 +184,7 @@ ggsave(paste0(
 ), width = 16, height = 29, units = "cm")
 
 ### TOP WTCS APPROVED DRUGS, SETBP1 TARGET ANNOTATED ###
-message("Plotting top WTCS-approved, SETBP1-annotated drug plots...")
+message("Plotting top WTCS, SETBP1-annotated drug plots...")
 
 top_wtcs_plot <- approved_drugs %>%
   slice_min(drug_top_WTCS, n = 50) %>%
@@ -233,7 +235,7 @@ full_drug_anno <- converg_drug_anno %>%
 write_csv(full_drug_anno, paste0(filepath, "full_drug_safety_anno_table.csv"))
 
 ### MOA ###
-message("Plotting approved drug MOA plots...")
+message("Plotting late-stage drug MOA plots...")
 
 approved_moa <- data.frame(approved_drugs) %>%
   dplyr::select(
@@ -251,7 +253,9 @@ approved_moa_plot <- approved_moa %>%
   ggplot(aes(
     y = reorder(MOA, n), fill = cell
   )) +
-  labs(y = "Mechanism of Action of Approved Drugs") +
+  labs(y = paste0(
+    "Mechanism of Action (drugs at max_phase >= ", min_phase, ")"
+  )) +
   scale_fill_viridis_d(end = 0.9) +
   geom_bar(position = "stack") +
   theme_minimal() +

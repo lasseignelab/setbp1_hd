@@ -103,25 +103,8 @@ message(
   n_distinct(sig_lincs$gene), " of ", nrow(sig_genes)
 )
 
-# Both queries take up to 100 genes per direction (direction from the
-# meta-analysis pooled logFC), ranked by RRA Score.
-#
-# PRIMARY: genes where at most one of the five informative estimates dissents
-# from the pooled direction. RRA ranks genes without regard to sign, so its
-# top genes include ones where Cardo and Shaw disagree outright (WNT3A: Cardo
-# +3.7, Shaw -3.5); for those the pooled logFC assigns a direction most of the
-# evidence contradicts. Unfiltered, 47 of the 200 query genes were in that
-# state, the down arm matched Shaw for 93 of 100 genes but Cardo for only 25,
-# and the incoherent query returned 45 brain-cell reversal signatures against
-# 400 for a filtered one.
-#
-# PATH3vsWT is left out of the count, not out of the meta-analysis. It
-# contributes 6 DEGs, has the smallest effects of the six (median |logFC|
-# 0.33) and dissents from the pooled sign 63% of the time, and 10's RRA drops
-# it from gene selection under the same min_list_n rule. Counting it made the
-# filter turn on the least informative contrast: it accounted for 185 of the
-# 281 signature genes with exactly one dissenter, which is what cut the down
-# arm to 56 genes. Keep this list in step with the DEG lists RRA uses in 10.
+# SIZE: Yang et al. 2022 (eLife 11:e71880) benchmarked LINCS query signature
+# size and recommend 100 genes in total, up and down arms combined
 n_query <- 50
 meta_estimates <- c(
   "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT"
@@ -145,6 +128,8 @@ message(
   min_agree, " agreeing"
 )
 
+# Both queries take up to n_query genes per direction (direction from the
+# meta-analysis pooled logFC), ranked by RRA Score.
 top_by_rra <- function(direction, consistent_only = TRUE) {
   sig_lincs %>%
     filter(
@@ -384,16 +369,32 @@ setbp1_drugs <- brain_drugs_anno %>%
   filter(pert %in% drug_targets_setbp1$pert)
 
 
-#### APPROVED/POST-MARKET DRUGS ####
+#### LATE-STAGE DRUGS ####
+# Lowest ChEMBL max_phase kept as a repurposing candidate. 4 is approved; 3
+# is in phase III, which keeps compounds with human safety data that are not
+# marketed -- trehalose, canertinib, curcumin, alvocidib and icosapent among
+# the SETBP1-target hits.
+#
+# The MOA enrichment still counts max_phase == 4 for its n_approved_reversers 
+# column, which means approved and nothing else.
+min_phase <- 3
 approved_drugs <- brain_drugs_anno %>%
   # max WTCS to help with plot ordering
   group_by(pref_name) %>%
   mutate(drug_top_WTCS = min(WTCS)) %>%
   ungroup() %>%
   add_count(pert) %>%
-  # filter for approved drugs
-  filter(max_phase == 4)
+  filter(max_phase >= min_phase)
 
+message(
+  "Late-stage drugs (max_phase >= ", min_phase, "): ",
+  n_distinct(approved_drugs$pref_name), " named drugs, ",
+  nrow(approved_drugs), " rows | by phase: ",
+  paste(
+    names(table(approved_drugs$max_phase)), table(approved_drugs$max_phase),
+    sep = ":", collapse = " "
+  )
+)
 write_csv(approved_drugs, paste0(filepath, "approved_drugs_res.csv"))
 
 

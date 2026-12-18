@@ -220,12 +220,15 @@ png(paste0(
 draw(heatmap_obj)
 dev.off()
 
-### DRUG TARGETS FILTERED FOR APPROVED DRUGS ###
+### DRUG TARGETS FILTERED FOR LATE-STAGE DRUGS ###
+# Lowest ChEMBL max_phase kept as a repurposing candidate; must match the
+# min_phase in 11 and in figures/figure_5.R. 4 is approved, 3 is phase III.
+min_phase <- 3
 approved_drugs <- drugs_brain %>%
-  filter(max_phase == 4) %>%
+  filter(max_phase >= min_phase) %>%
   separate_longer_delim(mergeTargets, delim = "; ")
 cat(
-  "Approved drug drug targets: ",
+  "Late-stage (max_phase >= ", min_phase, ") drug targets: ",
   unique(approved_drugs$mergeTargets),
   "\n",
   sep = " "
@@ -247,7 +250,7 @@ gene_ha <- rowAnnotation(
   col = list(SETBP1_target = c("TRUE" = "steelblue", "FALSE" = "white"))
 )
 ### plot heatmap ###
-cat("Plotting approved drugs target DEGs heatmap...")
+cat("Plotting late-stage drug target DEGs heatmap...")
 
 heatmap_obj <- Heatmap(
   as.matrix(target_degs_approved[, 3:length(target_degs_approved)]),
@@ -260,7 +263,10 @@ heatmap_obj <- Heatmap(
   cluster_rows = TRUE,
   cluster_columns = TRUE,
   border = TRUE,
-  column_title = "Significant Approved Drug Target DEGs Across Studies"
+  column_title = paste0(
+    "Significant Drug Target DEGs Across Studies (max_phase >= ",
+    min_phase, ")"
+  )
 )
 
 # save
