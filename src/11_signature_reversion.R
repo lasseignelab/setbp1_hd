@@ -127,7 +127,7 @@ meta_estimates <- c(
   "KOvsWT_15", "KOvsWT_21", "KOvsWT_34", "VUSvsWT", "PATH2vsWT", "PATH3vsWT"
 )
 count_estimates <- setdiff(meta_estimates, "PATH3vsWT")
-max_dissent <- 1
+max_dissent <- 0
 min_agree <- length(count_estimates) - max_dissent
 
 agreement <- meta_stats %>%
