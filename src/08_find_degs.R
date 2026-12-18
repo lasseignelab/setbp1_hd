@@ -131,6 +131,20 @@ fit <- lmFit(v, des)
 fit2 <- contrasts.fit(fit, contrasts = contr)
 efit <- eBayes(fit2, robust = FALSE)
 
+# sampling correlation between contrast estimates implied by the design (e.g.
+# Shaw's per-line contrasts share the WT group, so their errors correlate);
+# 10_consensus_signature.R uses it for the meta-analysis covariance
+# (built with base R: recount3 attaches S4Vectors, which masks dplyr::rename)
+contr_cor <- cov2cor(efit$cov.coefficients)
+write_csv(
+  data.frame(
+    contrast_a = rep(rownames(contr_cor), ncol(contr_cor)),
+    contrast_b = rep(colnames(contr_cor), each = nrow(contr_cor)),
+    r = as.vector(contr_cor)
+  ),
+  file = paste0(filepath, "contrast_correlation.csv")
+)
+
 # prepare empty list for labeled DEGs
 deg_list <- vector("list", length = ncol(contr))
 names(deg_list) <- colnames(contr)

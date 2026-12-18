@@ -63,15 +63,24 @@ read_deg <- function(dataset_name) {
 all_degs <- bind_rows(
   read_deg("cardo"), read_deg("shaw"), read_deg("tanaka1"), read_deg("tanaka2")
 )
-#### READ IN ORA, PERFORMANCE, AND RRA-META RESULTS ####
+#### READ IN ORA, PERFORMANCE, AND REPLICATION RESULTS ####
 # consensus DEGs
 consensus_long <- read_csv(paste0(indir, "consensus_degs_unfiltered_long.csv"))
 # ORA results for signatures
 results_df <- read_csv(paste0(indir, "ORA_signatures_results.csv"))
 # performance metrics for signatures
 performance_res <- read_csv(paste0(indir, "signature_performance_metrics.csv"))
-# RRA signature with meta-analysis logFCs
+# replication test for every gene tested in both datasets
+replication <- read_csv(paste0(indir, "replication_all_genes.csv"))
+# RRA consensus genes with the corrected meta-analysis logFC and direction
 rra_meta <- read_csv(paste0(indir, "RRA_meta_DEGs.csv"))
+
+# signatures shown in the ORA and performance panels, in this order, with
+# display labels (the replication signature is left out of the figure)
+sig_levels <- c("RRA", "RRA_meta", "Freq")
+sig_labels <- c(
+  RRA = "RRA", RRA_meta = "RRA + meta-analysis", Freq = "Frequency"
+)
 
 # DEG counts per dataset
 all_degs %>%
@@ -178,9 +187,10 @@ dev.off()
 ### ORA RESULTS ACROSS SIGNATURES ###
 # prep data for plotting
 plot_df <- results_df %>%
-  filter(significant == TRUE) %>%
+  filter(significant == TRUE, query %in% sig_levels) %>%
   filter(term_size < 300) %>%
   mutate(
+    query = factor(sig_labels[query], levels = sig_labels),
     neg_log10_p = -log10(p_value),
     # Simplify term names for better readability
     term_name = gsub("Homo sapiens ", "", term_name)
@@ -251,36 +261,35 @@ ggsave(paste0(outdir, "ORA_comparison_GOBP_KEGG_dotplot.png"),
 )
 
 ### PERFORMANCE OF SIGNATURES BY VALIDATION GENES ###
+# precision (with 95% binomial CI) against DEGs from the independent Tanaka and
+# Wong studies, with RRA and Freq cut to the size of the replicated set; the
+# dashed line is the base rate of validation genes in the background
+performance_res <- performance_res %>%
+  filter(Signature %in% sig_levels) %>%
+  mutate(
+    Signature = factor(sig_labels[Signature], levels = sig_labels),
+    base_rate = Precision / Enrichment_over_base
+  )
 
 performance_plot <- ggplot(
-  performance_res, aes(x = Recall, y = Precision, color = F1_Score)
+  performance_res, aes(x = Signature, y = Precision, colour = Signature)
 ) +
-  geom_point(aes(size = -log10(P_Value))) +
-  geom_label_repel(
-    aes(label = Signature),
-    seed = 42,
-    size = 6.5,
-    min.segment.length = 0.05,
-    fontface = "bold",
-    box.padding = 1.55, # Distance from point
-    point.padding = 0.65, # Distance from point edge
-    segment.color = "grey50", # Line connecting text to point
-    max.overlaps = Inf # Ensure all labels show
+  geom_hline(
+    yintercept = unique(na.omit(performance_res$base_rate)),
+    linetype = "dashed", colour = "grey50"
   ) +
-  scale_color_viridis_c(option = "magma", end = 0.85) +
-  # expand limits to ensure labels aren't cut off
-  expand_limits(
-    x = c(0.01, max(performance_res$Recall) + 0.01),
-    y = c(0.08, max(performance_res$Precision) + 0.01)
+  geom_pointrange(
+    aes(ymin = Precision_ci_lb, ymax = Precision_ci_ub),
+    size = 1.1, linewidth = 1.2
   ) +
+  geom_text(
+    aes(label = paste0(TP, " / ", N_genes)),
+    nudge_x = 0.3, size = 5.5, fontface = "bold", show.legend = FALSE
+  ) +
+  scale_colour_viridis_d(option = "magma", end = 0.75, guide = "none") +
   labs(
-    x = "Recall (Sensitivity)",
-    y = "Precision (Positive Predictive Value)"
-  ) +
-  theme(
-    legend.position = "inside",
-    legend.position.inside = c(.98, .05),
-    legend.justification = c("right", "bottom")
+    x = "Signature (matched size)",
+    y = "Precision vs independent DEGs (95% CI)"
   ) +
   mytheme
 
@@ -289,9 +298,75 @@ ggsave(paste0(outdir, "signature_performance_validation.png"),
   dpi = 300, height = 22, width = 18, units = "cm"
 )
 
+### CROSS-DATASET REPLICATION SCATTER ###
+# Cardo progenitor-stage KO (mean of days 15 and 21) vs Shaw NPC HD logFC for
+# every gene tested in both datasets, coloured by the replication test
+# (q_rep < 0.1; core = also replicates with Cardo day 15 and day 21 each)
+status_colors <- c(
+  "Up (core)"      = "#B2182B",
+  "Up"             = "#F4A582",
+  "Down"           = "#92C5DE",
+  "Down (core)"    = "#2166AC",
+  "Not replicated" = "gray80"
+)
+replication <- replication %>%
+  mutate(rep_status = factor(rep_status, levels = names(status_colors)))
+
+rep_label <- replication %>%
+  filter(replicated) %>%
+  slice_min(p_rep, n = 12, with_ties = FALSE) %>%
+  bind_rows(filter(replication, gene_name %in% c("CACNA1D", "SPON1"))) %>%
+  distinct(gene, .keep_all = TRUE)
+
+rep_plot <- ggplot(replication, aes(x = cardo_logFC, y = shaw_logFC)) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_vline(xintercept = 0, colour = "grey60") +
+  geom_point(
+    data = filter(replication, !replicated),
+    colour = "gray85", alpha = 0.5, size = 1.2
+  ) +
+  geom_point(
+    data = filter(replication, replicated),
+    aes(colour = rep_status), alpha = 0.9, size = 2.6
+  ) +
+  scale_colour_manual(values = status_colors, drop = TRUE) +
+  labs(
+    x = "Cardo KO vs WT, NPC days 15 + 21 (log2FC)",
+    y = "Shaw SETBP1-HD vs WT, NPC (log2FC)",
+    colour = paste0("Replicated (n = ", sum(replication$replicated), ")")
+  ) +
+  theme(
+    legend.position = "inside",
+    legend.background = element_rect(fill = (alpha("white", 0.6))),
+    legend.position.inside = c(1, .05),
+    legend.justification = c("right", "bottom")
+  ) +
+  mytheme +
+  ggrepel::geom_text_repel(
+    data = rep_label,
+    aes(label = gene_name),
+    seed = 42,
+    size = 5,
+    fontface = "bold",
+    min.segment.length = 0,
+    box.padding = 0.8,
+    segment.color = "grey50",
+    max.overlaps = Inf
+  )
+rep_plot
+
+ggsave(paste0(outdir, "replication_cardo_vs_shaw_scatter.png"),
+  dpi = 300, height = 30, width = 26, units = "cm"
+)
+
 ### RRA META-ANALYSIS SIGNATURE DEG VOLCANO PLOT ###
+# every RRA consensus gene: RRA significance against the meta-analysis pooled
+# logFC, coloured by the signature direction used for the LINCS query
 lfc_th <- 0.1 # logFC threshold
 pval_th <- -log10(0.05) # p-value threshold
+
+rra_meta <- rra_meta %>%
+  mutate(RRA_pval = -log10(Score))
 
 core_genes_label <- rra_meta %>%
   slice_max(RRA_pval, n = 10)
@@ -299,9 +374,9 @@ core_genes_label <- rra_meta %>%
 volcano_plot <- ggplot(rra_meta, aes(x = meta_logFC, y = RRA_pval)) +
   geom_point(aes(color = Direction), alpha = 0.75, size = 2.5) +
   scale_color_manual(values = c(
-    "Upregulated" = viridis(20, option = "magma")[[17]],
-    "Downregulated" = viridis(20, option = "magma")[[3]],
-    "Non-Significant/Inconsistent" = "gray80"
+    "Up" = viridis(20, option = "magma")[[17]],
+    "Down" = viridis(20, option = "magma")[[3]],
+    "Non-significant/inconsistent" = "gray80"
   )) +
   # horizontal threshold line for RRA significance
   geom_hline(
