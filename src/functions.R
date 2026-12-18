@@ -258,4 +258,123 @@ top_quartile <- function(rse) {
     filter(Variance >= var_quart[4]) %>%
     select(!Variance)
 }
+
+##### SETBP1 locus plots #####
+# colours shared by the edit-site read classes and the label strips
+locus_plot_colors <- c(
+  # read classes
+  ref = "grey72", other = "grey90",
+  del_CAGCG = "#B2182B", del_CAGCA = "#EF8A62",
+  PATH2_E545X = "#E66101", PATH3_Y1066X = "#5E3C99", VUS2_T1387M = "#FDB863",
+  # genotype / line labels
+  WT = "#D9D9D9", KO = "#B2182B",
+  PATH2 = "#E66101", PATH3 = "#5E3C99", VUS2 = "#FDB863",
+  # Cardo day, Shaw stage
+  "15" = "#DEEBF7", "21" = "#9ECAE1", "34" = "#4292C6",
+  iPSC = "#E5F5E0", NPC = "#74C476",
+  uncertain = "white", conflict = "white"
+)
+
+##### plot_edit_site_reads #####
+# per-run read evidence at SETBP1 edit sites, with label strips underneath
+# counts = one row per run x site x read class: run, site, class, n
+#   (class "ref", "other" or an allele name)
+# samples = one row per run: run, library, lib_order, lib_label and every
+#   column named in strips
+# strips = named character vector, strip title -> column of samples
+# colors = named fill colours covering read classes and strip values
+# site_labels = optional named vector, site -> facet label
+# class_labels = optional named vector, read class -> legend label
+# Returns a cowplot grid (bars on top, strips below, aligned on runs).
+plot_edit_site_reads <- function(counts, samples, strips, colors,
+                                 site_labels = NULL, class_labels = NULL,
+                                 title = NULL, subtitle = NULL) {
+  samples <- samples %>%
+    arrange(lib_order, run) %>%
+    mutate(
+      lib_index = match(library, unique(library)),
+      run_in_lib = ave(seq_along(run), library, FUN = seq_along)
+    ) %>%
+    mutate(x = (lib_index - 1) * (max(run_in_lib) + 0.6) + run_in_lib)
+  lib_pos <- samples %>%
+    group_by(lib_label) %>%
+    summarise(x = mean(x), .groups = "drop")
+  xlim <- range(samples$x) + c(-0.7, 0.7)
+
+  bars <- counts %>%
+    inner_join(select(samples, run, x), by = "run") %>%
+    group_by(site, run) %>%
+    mutate(total = sum(n), frac = if (sum(n) > 0) n / sum(n) else 0 * n) %>%
+    ungroup()
+  if (!is.null(site_labels)) {
+    bars <- mutate(bars, site = factor(site_labels[site], levels = unique(site_labels[unique(site)]))) # nolint
+  }
+  totals <- distinct(bars, site, run, x, total)
+  alleles <- setdiff(unique(bars$class), c("ref", "other"))
+  # stack alleles at the bottom so their fraction reads from 0
+  bars$class <- factor(bars$class, levels = c("other", "ref", rev(alleles)))
+  class_names <- c(ref = "reference", other = "other sequence", class_labels)
+
+  p_bars <- ggplot(bars, aes(x, frac, fill = class)) +
+    geom_col(width = 0.9) +
+    geom_text(
+      data = totals, aes(x, 1.03, label = total), inherit.aes = FALSE,
+      size = 2, angle = 90, hjust = 0
+    ) +
+    facet_wrap(~site, ncol = 1) +
+    scale_fill_manual(
+      values = colors, breaks = c(alleles, "ref", "other"),
+      labels = function(b) ifelse(b %in% names(class_names), class_names[b], b),
+      name = "Read sequence"
+    ) +
+    scale_x_continuous(limits = xlim, expand = c(0, 0)) +
+    scale_y_continuous(
+      limits = c(0, 1.22), breaks = c(0, 0.5, 1), expand = c(0, 0)
+    ) +
+    labs(
+      x = NULL, y = "Fraction of spanning reads",
+      title = title, subtitle = subtitle
+    ) +
+    theme_bw(base_size = 9) +
+    theme(
+      axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+      panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
+      legend.position = "top", strip.text = element_text(hjust = 0)
+    )
+
+  strip_df <- samples %>%
+    select(run, x, all_of(unname(strips))) %>%
+    mutate(across(all_of(unname(strips)), ~ replace_na(as.character(.x), "NA"))) %>% # nolint
+    pivot_longer(-c(run, x), names_to = "column", values_to = "value") %>%
+    mutate(
+      strip = factor(names(strips)[match(column, strips)], levels = rev(names(strips))), # nolint
+      # a trailing "?" (weak call) keeps the value's colour
+      fill_value = sub("\\?$", "", value),
+      # white text on dark tiles
+      dark = fill_value %in% names(colors) &
+        colSums(col2rgb(colors[fill_value]) * c(0.299, 0.587, 0.114)) / 255 < 0.5 # nolint
+    )
+  p_strips <- ggplot(strip_df, aes(x, strip, fill = fill_value)) +
+    geom_tile(width = 1, height = 0.92, colour = "white") +
+    geom_text(aes(label = value, colour = dark), size = 1.9) +
+    scale_colour_manual(values = c("FALSE" = "black", "TRUE" = "white"), guide = "none") + # nolint
+    scale_fill_manual(values = colors, na.value = "grey97", guide = "none") +
+    scale_x_continuous(
+      limits = xlim, breaks = lib_pos$x, labels = lib_pos$lib_label,
+      expand = c(0, 0)
+    ) +
+    labs(x = NULL, y = NULL) +
+    theme_minimal(base_size = 9) +
+    theme(
+      axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 7),
+      panel.grid = element_blank()
+    )
+
+  n_sites <- n_distinct(bars$site)
+  cowplot::plot_grid(
+    p_bars, p_strips,
+    ncol = 1, align = "v", axis = "lr",
+    rel_heights = c(1.2 + 1.6 * n_sites, 0.9 + 0.32 * length(strips))
+  )
+}
 # nolint end
