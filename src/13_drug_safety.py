@@ -19,6 +19,31 @@ def clean_xml_text(element):
     return " ".join(element.get_text(separator=" ").split()).strip()
 
 
+def blank_row(drug_name, status):
+    """A row for a drug DailyMed could not describe.
+
+    DailyMed indexes US drug product labels only, so a compound can be a
+    perfectly good candidate and still have no SPL: investigational agents
+    (staurosporine, canertinib), drugs approved outside the US (etoricoxib),
+    and supplements (trehalose) all come back empty. Earlier versions
+    returned None here, which dropped the drug from the output file with no
+    record that it had been looked up at all. Emit the row either way and
+    carry the reason in Status, so a missing label is visible downstream
+    instead of looking like a drug that was never a candidate.
+    """
+    return {
+        "Name": drug_name,
+        "ID": "",
+        "Status": status,
+        "BBW": "",
+        "Pediatric": "",
+        "Pregnancy": "",
+        "Lact": "",
+        "Ph kin": "",
+        "BBB": "",
+    }
+
+
 def get_drug_data(drug_name):
     print(f"Fetching data for: {drug_name}...")
 
@@ -30,11 +55,11 @@ def get_drug_data(drug_name):
 
         if not search_data.get("data"):
             print(f"No results found for {drug_name}")
-            return None
+            return blank_row(drug_name, "no_dailymed_label")
         set_id = search_data["data"][0]["setid"]
     except Exception as e:
         print(f"Error finding {drug_name}: {e}")
-        return None
+        return blank_row(drug_name, f"search_error: {e}")
 
     # 2. Fetch the Full SPL XML
     xml_url = f"{DAILYMED_BASE}spls/{set_id}.xml"
@@ -42,17 +67,22 @@ def get_drug_data(drug_name):
         xml_response = requests.get(xml_url, timeout=20)
         if xml_response.status_code != 200:
             print(f"    [!] XML API returned status {xml_response.status_code}")
-            return None
+            row = blank_row(drug_name, f"xml_status_{xml_response.status_code}")
+            row["ID"] = set_id
+            return row
 
         # Parse as XML
         soup = BeautifulSoup(xml_response.content, "xml")
     except Exception as e:
         print(f"    [!] XML Fetch/Parse Error: {e}")
-        return None
+        row = blank_row(drug_name, f"xml_error: {e}")
+        row["ID"] = set_id
+        return row
 
     drug_info = {
         "Name": drug_name,
         "ID": set_id,
+        "Status": "ok",
         "BBW": "Not found",
         "Pediatric": "Not found",
         "Pregnancy": "Not found",
@@ -127,21 +157,25 @@ def main():
     )
     args = parser.parse_args()
 
-    # Parse input CSV
+    # Parse input CSV. The input (brain_drugs_filtered.csv) carries one row
+    # per drug x cell line, so the same name repeats; query each name once.
     drug_list = []
+    seen = set()
     try:
         with open(args.input_csv, mode="r", encoding="utf-8") as infile:
             reader = csv.reader(infile)
+            next(reader, None)  # header row: its second field is a column name
             for row in reader:
                 if len(row) >= 2:
                     drug_name = row[1].strip().strip('"')
-                    if drug_name:
+                    if drug_name and drug_name not in seen:
+                        seen.add(drug_name)
                         drug_list.append(drug_name)
     except Exception as e:
         print(f"Error reading input CSV: {e}")
         return
 
-    print(f"Loaded {len(drug_list)} drugs for processing.")
+    print(f"Loaded {len(drug_list)} distinct drugs for processing.")
 
     # Create output directory
     if not os.path.exists(args.output_dir):
@@ -150,17 +184,36 @@ def main():
 
     output_path = os.path.join(args.output_dir, "drug_safety_data.csv")
 
-    fieldname = ["Name", "ID", "BBW", "Pediatric", "Pregnancy", "Lact", "Ph kin", "BBB"]
+    fieldname = [
+        "Name",
+        "ID",
+        "Status",
+        "BBW",
+        "Pediatric",
+        "Pregnancy",
+        "Lact",
+        "Ph kin",
+        "BBB",
+    ]
 
+    # Every input drug gets a row, whether or not DailyMed has a label for
+    # it. This script annotates candidates; it is not a screen and must not
+    # silently drop them.
+    status_counts = {}
     with open(output_path, mode="w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldname)
         writer.writeheader()
         for drug in drug_list:
             data = get_drug_data(drug)
-            if data:
-                writer.writerow(data)
-                print(f"    [+] Successfully processed {drug}")
+            writer.writerow(data)
+            key = data["Status"].split(":")[0]
+            status_counts[key] = status_counts.get(key, 0) + 1
+            print(f"    [+] {drug}: {data['Status']}")
             time.sleep(1.5)
+
+    print(f"\nRows written: {len(drug_list)}")
+    for key in sorted(status_counts):
+        print(f"  {key}: {status_counts[key]}")
 
     absolute_path = os.path.abspath(output_path)
     print(f"\nFULL SYSTEM PATH: {absolute_path}")
